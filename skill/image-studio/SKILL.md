@@ -6,7 +6,7 @@ whenToUse: The user asks for a picture to be made or changed, or asks about an i
 
 # OpenAI-compatible image workflow
 
-This skill drives four agent tools of the **Image studio** plugin. They share one
+This skill drives four agent tools of the **Multimedia Station** plugin. They share one
 implementation, so the rules below are what the tools enforce and what you must
 follow when choosing parameters.
 
@@ -79,7 +79,7 @@ Rules for asynchronous jobs:
 
 | Situation | What to do |
 |---|---|
-| Key not configured | Ask the user to save it in the **Image studio** panel (key field) or set `IMAGE_API_KEY` before starting DSH. |
+| Key not configured | Ask the user to save it in the **Multimedia Station** panel (key field) or set `IMAGE_API_KEY` before starting DSH. |
 | Empty model list | Check the key's group and permissions, or whether the provider lists models at all; do not send a billed request. |
 | 400 | Check the model's documentation and correct the parameters; do not retry unchanged. |
 | 401 / 403 | Key validity, group permission, or model restriction. |

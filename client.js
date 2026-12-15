@@ -1,12 +1,12 @@
 window.__ModuleLoader__.load({
-  id: '@local/image-studio',
+  id: 'dsh-multimedia-station',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useCallback, useEffect, useId, useRef, useState } = React
 
     const NS = 'imageStudio'
-    const TAB_ID = '@local/image-studio'
+    const TAB_ID = 'dsh-multimedia-station'
     const TAB_KIND = 'image-studio'
     const API = '/api/image-studio'
     const POLL_MS = 5000
@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
       list: 'List', gallery: 'Gallery', upload: 'Upload', pick: 'Choose from results', clear: 'Clear', download: 'Download',
       badFile: 'Choose a valid PNG, JPEG, WebP or GIF up to 16 MiB.', local: 'Local image · uploaded on submission',
       modelCount: '{count} models', needPrompt: 'Enter a prompt', needReference: 'Add a reference image', autoTier: 'Auto',
-      title: 'Image studio',
+      title: 'Multimedia Station',
       guideDescription: 'Generate and edit images with an OpenAI-compatible API',
       loading: 'Loading…',
       loadFailed: 'Failed to load: {message}',
@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
     const zh = {
       list: '列表', gallery: '画廊', upload: '上传图片', pick: '从生成记录选择', clear: '清除', download: '下载',
       badFile: '请选择 16 MiB 以内的 PNG、JPEG、WebP 或 GIF 图片。', local: '本地图片 · 提交时上传',
-      title: '生图工作台', modelCount: '{count} 个模型', needPrompt: '请填写提示词', needReference: '请填写参考图路径', autoTier: '自动',
+      title: '多媒体工作台', modelCount: '{count} 个模型', needPrompt: '请填写提示词', needReference: '请填写参考图路径', autoTier: '自动',
       guideDescription: '用 OpenAI 兼容接口文生图、改图并轮询任务',
       loading: '加载中…',
       loadFailed: '加载失败：{message}',

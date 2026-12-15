@@ -1,8 +1,8 @@
 {
-  "name": "@local/image-studio",
+  "name": "dsh-multimedia-station",
   "version": "1.0.0",
   "private": true,
-  "description": "Image studio: text-to-image and image edits through an OpenAI-compatible image API, as a DeepSeek Harness plugin, sidebar panel, and skill",
+  "description": "Multimedia Station: text-to-image and image edits through an OpenAI-compatible image API, as a DeepSeek Harness plugin, sidebar panel, and skill",
   "type": "module",
   "exports": {
     ".": "./index.js",

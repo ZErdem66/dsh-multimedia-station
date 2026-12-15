@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Image studio",
-    "description": "Text-to-image and image editing through an OpenAI-compatible image API. Open the right sidebar and choose \"Image studio\" to save connection profiles with their own API base and key, switch between them, query the live model list, submit a request, and view saved results; the agent gets the image_models, image_generate, image_edit, and image_task tools plus the image-studio skill. Every run queries the model catalog with the configured key; a named model that is unavailable is refused, never replaced. The key is stored as the IMAGE_API_KEY credential or read from that environment variable, is sent only to the configured API origins, and is never attached to image downloads. Generation and edits are billed requests."
+    "title": "Multimedia Station",
+    "description": "Text-to-image and image editing through an OpenAI-compatible image API. Open the right sidebar and choose \"Multimedia Station\" to save connection profiles with their own API base and key, switch between them, query the live model list, submit a request, and view saved results; the agent gets the image_models, image_generate, image_edit, and image_task tools plus the image-studio skill. Every run queries the model catalog with the configured key; a named model that is unavailable is refused, never replaced. The key is stored as the IMAGE_API_KEY credential or read from that environment variable, is sent only to the configured API origins, and is never attached to image downloads. Generation and edits are billed requests."
   }
 }

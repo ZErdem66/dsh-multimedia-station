@@ -1,6 +1,6 @@
-# Loader patch of the image studio bundle. One Host row; the Client half and the
+# Loader patch of the multimedia station bundle. One Host row; the Client half and the
 # skill are registered by that row's package.
 - insert:
-    - id: image-studio
-      name: '@local/image-studio'
+    - id: dsh-multimedia-station
+      name: 'dsh-multimedia-station'
       config: {}

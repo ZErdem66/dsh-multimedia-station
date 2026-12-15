@@ -1,5 +1,5 @@
 /**
- * Host half of the image studio bundle.
+ * Host half of the multimedia station bundle.
  *
  * One studio object owns every operation. Three callers share it:
  * - agent tools (`image_models`, `image_generate`, `image_edit`, `image_task`),
@@ -10,7 +10,7 @@
  * `IMAGE_API_KEY` (DSH credential store, launch environment, `.env`) and is
  * never written to the task registry, tool results, or logs.
  *
- * @module @local/image-studio
+ * @module dsh-multimedia-station
  */
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -261,7 +261,7 @@ function createStudio(ctx, config) {
   async function requireKey() {
     const info = await keyInfo()
     if (!info.value) {
-      throw new ImageStudioError('KEY_MISSING', `未配置密钥。请在右侧「生图工作台」的「连接与密钥」中保存（写入 DSH 凭据存储的 ${settings.keyEnv}），或在启动 DSH 的环境中设置环境变量 ${settings.keyEnv}。`)
+      throw new ImageStudioError('KEY_MISSING', `未配置密钥。请在右侧「多媒体工作台」的「连接与密钥」中保存（写入 DSH 凭据存储的 ${settings.keyEnv}），或在启动 DSH 的环境中设置环境变量 ${settings.keyEnv}。`)
     }
     return info.value
   }
@@ -682,7 +682,7 @@ async function attachImages(ctx, record, exec) {
   const attachments = ctx.get('attachments')
   if (attachments === undefined || record.images.length === 0) return { attached: [], note: undefined }
   if (!(await imageCapableRoute(ctx, exec))) {
-    return { attached: [], note: '当前模型未声明图片输入，图片没有内嵌到对话；请在右侧「生图工作台」面板或输出文件中查看。' }
+    return { attached: [], note: '当前模型未声明图片输入，图片没有内嵌到对话；请在右侧「多媒体工作台」面板或输出文件中查看。' }
   }
   const limits = attachments.imageLimits
   const attached = []

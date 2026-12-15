@@ -1,4 +1,4 @@
-# image-studio
+# dsh-multimedia-station
 
 A generic image workflow for any OpenAI-compatible image-generation API,
 delivered as a DeepSeek Harness bundle: one Host plugin, one right-sidebar
