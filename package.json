@@ -38,12 +38,14 @@
     }
   },
   "scripts": {
-    "build": "node --experimental-strip-types scripts/build.ts",
+    "generate": "node --experimental-strip-types scripts/generate.ts --write",
+    "check:generated": "node --experimental-strip-types scripts/generate.ts",
+    "build": "npm run check:generated && node --experimental-strip-types scripts/build.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test:legacy": "node scripts/selftest.mjs && node scripts/host-selftest.mjs",
-    "test": "npm run test:legacy && npm run build && vitest run",
+    "test": "npm run build && npm run test:legacy && vitest run",
     "check": "npm run typecheck && npm run lint && npm test",
     "pack:bundle": "npm run build && npm pack ./dist"
   },

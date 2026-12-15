@@ -13,3 +13,9 @@ npm run pack:bundle
 `npm run build` replaces only the generated `dist/` tree. The standalone bundle includes Node ESM entries, the browser loader script, the CLI and explicit runtime resources. `npm run pack:bundle` packages **that directory** into a local tarball. Neither step installs a plugin or modifies a DSH profile. Keep local settings, credentials, models and generated media outside the checkout.
 
 Tests use temporary directories and simulated services; no installed DSH, model, key, GPU or paid call is required. Vitest copies the built bundle outside the checkout, runs the Host contract against it and exercises client registrations in a VM. This checks the loader contract, not browser rendering. For optional schema validation, set `DSH_INSTALL_DIR` to a compatible Harness package directory with sibling `@deepseek-ai/dsh-tools`, then run `node scripts/host-selftest.mjs --with-harness`.
+
+## Source and Git-installable entries
+
+Edit `src/image/` for the OpenAI-compatible provider, transport and image files, `src/shared/tasks.ts` for the version-1 JSON task registry, and `src/client/form.ts` for form submission and polling decisions. `src/client/panel.js` contains the React shell; `index.js` remains the Host adapter. The legacy image endpoints, credential names, saved profiles and task IDs are public compatibility boundaries.
+
+After editing sources, run `npm run format` and `npm run generate`. Include the three generated entries (`client.js`, `lib/core.js`, `lib/tasks.js`) with source changes so Git installs work without npm lifecycle scripts. `npm run check:generated` compares an in-memory rebuild against those files without updating them; both CI and the distribution build enforce it. Use `npm run check` before committing. Recovery tests use synthetic records and isolated session directories.
