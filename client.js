@@ -1,6 +1,331 @@
 // Generated from src/client/panel.js by npm run generate. Edit the source instead.
 "use strict";
 (() => {
+  // src/shared/parameters.ts
+  var scopes = ["load", "session", "request"];
+  function object(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+  function issue(field, value) {
+    if (value === void 0) return field.required ? "required" : void 0;
+    switch (field.type) {
+      case "string":
+        return typeof value !== "string" ? "string" : field.required && !value.trim() ? "required" : void 0;
+      case "bool":
+        return typeof value !== "boolean" ? "bool" : void 0;
+      case "enum":
+        return typeof value === "string" && field.values?.includes(value) ? void 0 : "enum";
+      default:
+        if (typeof value !== "number" || !Number.isFinite(value) || field.type === "int" && !Number.isSafeInteger(value))
+          return field.type;
+        if (field.min !== void 0 && value < field.min || field.max !== void 0 && value > field.max)
+          return "range";
+    }
+  }
+  function update(preset, field, value) {
+    const group = { ...preset[field.scope] };
+    if (value === void 0) delete group[field.name];
+    else group[field.name] = value;
+    return { ...preset, [field.scope]: group };
+  }
+  function evaluate(model, preset) {
+    const overrides = {}, effective = {}, errors = /* @__PURE__ */ new Map();
+    const known = /* @__PURE__ */ new Set();
+    for (const field of model.fields) {
+      const { scope, name } = field, key = `${scope}.${name}`, group = preset[scope];
+      known.add(key);
+      const explicit = group !== void 0 && Object.hasOwn(group, name);
+      const value = explicit ? group[name] : field.default;
+      const problem = issue(field, value);
+      if (problem) {
+        errors.set(key, problem);
+        continue;
+      }
+      if (value === void 0) continue;
+      effective[scope] ??= {};
+      effective[scope][name] = value;
+      if (explicit) {
+        overrides[scope] ??= {};
+        overrides[scope][name] = value;
+      }
+    }
+    const unknown = [];
+    for (const [scope, group] of Object.entries(preset)) {
+      if (!scopes.some((s) => s === scope) || !object(group)) {
+        unknown.push(scope);
+        continue;
+      }
+      for (const name of Object.keys(group))
+        if (!known.has(`${scope}.${name}`)) unknown.push(`${scope}.${name}`);
+    }
+    return { effective, unknown, errors, overrides: errors.size ? null : overrides };
+  }
+
+  // src/audiocpp/spec.ts
+  var common = /* @__PURE__ */ new Map([
+    ["seed", "seed"],
+    ["duration_sec", "duration"],
+    ["lyrics", "lyrics"],
+    ["instruct", "instruction"],
+    ["reference_text", "transcript"],
+    ["language", "language"]
+  ]);
+  var strings = (v) => Array.isArray(v) ? v.filter((s) => typeof s === "string") : [];
+  var namedChoices = /* @__PURE__ */ new Map([
+    ["weight_type_full", ["native", "f32", "f16", "bf16", "q8_0"]],
+    ["weight_type_conv", ["native", "f32", "f16"]],
+    ["text_chunk_mode_full", ["word_budget", "tag_aware", "japanese", "endline"]]
+  ]);
+  function parseField(scope, raw, overlay) {
+    if (!object(raw)) return;
+    const { name, type, description, required, min, max, values } = raw;
+    if (typeof name !== "string" || !name.trim() || ["__proto__", "constructor", "prototype"].includes(name))
+      return;
+    if (type !== "int" && type !== "float" && type !== "bool" && type !== "string" && type !== "enum")
+      return;
+    if (required !== void 0 && typeof required !== "boolean") return;
+    const field = {
+      scope,
+      name,
+      type,
+      description: typeof description === "string" ? description : "",
+      required: required === true
+    };
+    if (type === "enum") {
+      const list = values === void 0 && typeof raw.preset === "string" ? namedChoices.get(raw.preset) : values;
+      const choices = strings(list);
+      if (!Array.isArray(list) || !choices.length || choices.length !== list.length) return;
+      field.values = [...new Set(choices)];
+    }
+    if (type === "int" || type === "float") {
+      if (min !== void 0) {
+        if (typeof min !== "number" || !Number.isFinite(min)) return;
+        field.min = min;
+      }
+      if (max !== void 0) {
+        if (typeof max !== "number" || !Number.isFinite(max)) return;
+        field.max = max;
+      }
+      if (field.min !== void 0 && field.max !== void 0 && field.min > field.max) return;
+    }
+    const semantic = overlay.get(`${scope}.${name}`) ?? common.get(name);
+    if (semantic) field.semantic = semantic;
+    return field;
+  }
+  function parseSpec(raw, overlay = /* @__PURE__ */ new Map()) {
+    if (!object(raw) || raw.schema_version !== void 0 && raw.schema_version !== 1 || typeof raw.family !== "string" || !raw.family.trim() || !object(raw.options))
+      throw new Error("Expected audio.cpp model_specs v1: family + options");
+    const fields = [], warnings = [];
+    for (const scope of scopes) {
+      const entries = raw.options[scope];
+      if (entries === void 0) continue;
+      if (!Array.isArray(entries)) throw new Error(`options.${scope}: expected array`);
+      const seen = /* @__PURE__ */ new Set();
+      for (const [index, entry] of entries.entries()) {
+        const field = parseField(scope, entry, overlay);
+        if (!field || !object(entry)) {
+          warnings.push(
+            `${scope}.${object(entry) && typeof entry.name === "string" ? entry.name : index}: unsupported field`
+          );
+          continue;
+        }
+        if (seen.has(field.name)) throw new Error(`${scope}.${field.name}: duplicate`);
+        seen.add(field.name);
+        const value = entry.default;
+        if (value !== void 0) {
+          if ((typeof value === "number" || typeof value === "boolean" || typeof value === "string") && !issue(field, value))
+            field.default = value;
+          else warnings.push(`${scope}.${field.name}: invalid default`);
+        }
+        fields.push(field);
+      }
+    }
+    const tasks = strings(raw.tasks), modes = strings(raw.modes);
+    const capabilities = new Set(
+      object(raw.capabilities) ? Object.values(raw.capabilities).flatMap(strings) : []
+    );
+    for (const [id, cap] of [
+      ["music", "audio.music"],
+      ["tts", "audio.tts"],
+      ["clone", "audio.tts.reference"],
+      ["design", "audio.tts.design"]
+    ])
+      if (tasks.includes(id)) capabilities.add(cap);
+    if (capabilities.has("voice_design")) capabilities.add("audio.tts.design");
+    if (capabilities.has("speaker_reference") && tasks.includes("tts"))
+      capabilities.add("audio.tts.reference");
+    return {
+      family: raw.family,
+      title: typeof raw.display_name === "string" ? raw.display_name : raw.family,
+      tasks,
+      modes,
+      capabilities: [...capabilities],
+      fields,
+      warnings
+    };
+  }
+
+  // src/client/preview.ts
+  var enPreview = {
+    specTitle: "Model parameters · Offline preview",
+    specHelp: "Paste audio.cpp v1 JSON. Editing stays in this tab. Reapply a spec to check your current preset.",
+    specApply: "Apply specification",
+    specPreset: "Preset JSON (load / session / request)",
+    specRestore: "Import preset",
+    specReset: "Reset",
+    specOutput: "Validated overrides",
+    specOld: "Retained but excluded",
+    specInvalid: "Check the highlighted fields",
+    specDefault: "Default",
+    specLoad: "Load",
+    specSession: "Session",
+    specRequest: "Request"
+  };
+  var zhPreview = {
+    specTitle: "模型参数 · 离线预览",
+    specHelp: "粘贴 audio.cpp v1 规范 JSON。编辑仅在当前标签页生效，重新应用规范可检查现有预设。",
+    specApply: "应用规范",
+    specPreset: "预设 JSON（load / session / request）",
+    specRestore: "导入预设",
+    specReset: "重置",
+    specOutput: "已校验的覆盖值",
+    specOld: "已保留但不参与提交",
+    specInvalid: "请检查标记的参数",
+    specDefault: "默认",
+    specLoad: "加载",
+    specSession: "会话",
+    specRequest: "请求"
+  };
+  function createPreview({ createElement: h, useState }) {
+    return function Preview({ t }) {
+      const [source, setSource] = useState(""), [model, setModel] = useState(null), [draft, setDraft] = useState({}), [error, setError] = useState(""), [text, setText] = useState("{}");
+      const button = (label, onClick, disabled = false) => h("button", { className: "image-studio-button", type: "button", onClick, disabled }, t(label));
+      const area = (label, value, set) => h("textarea", {
+        className: "image-studio-input",
+        rows: 4,
+        "aria-label": label,
+        placeholder: label,
+        value,
+        onChange: (e) => set(e.currentTarget.value)
+      });
+      function apply(importPreset) {
+        try {
+          if (importPreset) {
+            const raw = JSON.parse(text);
+            if (!object(raw) || scopes.some((s) => Object.hasOwn(raw, s) && !object(raw[s])))
+              throw new Error(t("specPreset"));
+            setDraft(raw);
+          } else setModel(parseSpec(JSON.parse(source)));
+          setError("");
+        } catch (e) {
+          setError(String(e));
+        }
+      }
+      const result = model ? evaluate(model, draft) : null;
+      function render(field) {
+        const key = `${field.scope}.${field.name}`;
+        const group = draft[field.scope] ?? {}, explicit = Object.hasOwn(group, field.name), value = explicit ? group[field.name] : field.default;
+        const issue2 = result?.errors.get(key), numeric = field.type === "int" || field.type === "float";
+        const set = (v) => {
+          const next = update(draft, field, v);
+          setDraft(next);
+          setText(JSON.stringify(next, null, 2));
+        };
+        const props = {
+          className: "image-studio-input",
+          "aria-label": key,
+          "aria-invalid": !!issue2,
+          value: value === void 0 ? "" : String(value),
+          onChange: (event) => {
+            const v = event.currentTarget.value;
+            set(numeric && v !== "" ? Number(v) : field.type === "bool" ? v === "true" : v);
+          }
+        };
+        const choices = field.type === "bool" ? ["true", "false"] : field.values;
+        const control = choices ? h(
+          "select",
+          { ...props, className: "image-studio-select" },
+          !choices.includes(props.value) && h("option", { disabled: true, value: props.value }, props.value || "—"),
+          ...choices.map((v) => h("option", { key: v, value: v }, v))
+        ) : field.type === "string" && ["lyrics", "instruction", "transcript"].includes(field.semantic ?? "") ? h("textarea", { ...props, rows: 3 }) : h("input", {
+          ...props,
+          type: numeric ? "number" : "text",
+          step: field.type === "int" ? 1 : "any",
+          min: field.min,
+          max: field.max
+        });
+        return h(
+          "div",
+          { key, className: "image-studio-cell" },
+          h(
+            "div",
+            { className: "image-studio-line" },
+            field.name,
+            field.required ? " *" : "",
+            button("specReset", () => set(void 0), !explicit)
+          ),
+          control,
+          h(
+            "small",
+            { className: "image-studio-muted" },
+            field.description,
+            " ",
+            field.default !== void 0 ? `${t("specDefault")}: ${String(field.default)}` : "",
+            numeric ? ` [${field.min ?? "−∞"}, ${field.max ?? "∞"}]` : ""
+          ),
+          issue2 && h(
+            "span",
+            { role: "alert", className: "image-studio-notice", "data-tone": "error" },
+            `${key}: ${issue2}`
+          )
+        );
+      }
+      return h(
+        "details",
+        { className: "image-studio-details image-studio-connection" },
+        h("summary", null, t("specTitle")),
+        h(
+          "div",
+          { className: "image-studio-row" },
+          h("small", null, t("specHelp")),
+          area("audio.cpp model_specs JSON", source, setSource),
+          button("specApply", () => apply(false)),
+          error && h("p", { role: "alert" }, error),
+          model && result && h(
+            "div",
+            { className: "image-studio-row" },
+            h("strong", null, model.title),
+            h(
+              "small",
+              null,
+              [model.family, ...model.tasks, ...model.modes, ...model.capabilities].join(" · ")
+            ),
+            area(t("specPreset"), text, setText),
+            button("specRestore", () => apply(true)),
+            model.warnings.length > 0 && h("p", { role: "alert" }, model.warnings.join("; ")),
+            result.unknown.length > 0 && h("p", { role: "alert" }, `${t("specOld")}: ${result.unknown.join(", ")}`),
+            ...scopes.map((scope) => {
+              const fields = model.fields.filter((f) => f.scope === scope);
+              return fields.length > 0 && h(
+                "details",
+                { key: scope },
+                h(
+                  "summary",
+                  null,
+                  t({ load: "specLoad", session: "specSession", request: "specRequest" }[scope]),
+                  ` (${fields.length})`
+                ),
+                h("div", { className: "image-studio-row" }, ...fields.map(render))
+              );
+            }),
+            result.overrides ? area(t("specOutput"), JSON.stringify(result.overrides, null, 2), () => {
+            }) : h("p", { role: "alert" }, t("specInvalid"))
+          )
+        )
+      );
+    };
+  }
+
   // src/client/form.ts
   var SETTLED = /* @__PURE__ */ new Set(["succeeded", "failed", "unconfirmed"]);
   var UNCERTAIN_CODES = /* @__PURE__ */ new Set(["SUBMIT_UNCERTAIN", "NO_TASK_ID"]);
@@ -39,6 +364,7 @@
     factory(require2) {
       const React = require2("react");
       const h = React.createElement;
+      const Preview = createPreview(React);
       const { useCallback, useEffect, useId, useRef, useState } = React;
       const NS = "imageStudio";
       const TAB_ID = "dsh-multimedia-station";
@@ -46,6 +372,7 @@
       const API = "/api/image-studio";
       const POLL_MS = 5e3;
       const en = {
+        ...enPreview,
         list: "List",
         gallery: "Gallery",
         upload: "Upload",
@@ -166,6 +493,7 @@
         imageAlt: "Result image {index}"
       };
       const zh = {
+        ...zhPreview,
         list: "列表",
         gallery: "画廊",
         upload: "上传图片",
@@ -855,7 +1183,7 @@
               clearInterval(timer);
             };
           }, [active, poll, visible]);
-          const update = (name) => (event) => setForm((previous) => ({ ...previous, [name]: event.target.value }));
+          const update2 = (name) => (event) => setForm((previous) => ({ ...previous, [name]: event.target.value }));
           const missing = !keyConfigured ? [t("keyMissing"), () => {
             setConnectionOpen(true);
             requestAnimationFrame(() => keyRef.current?.focus());
@@ -918,6 +1246,7 @@
                   } }, t("retry"))
                 ) : null
               ),
+              h(Preview, { t }),
               h(
                 "details",
                 {
@@ -1053,7 +1382,7 @@
                       { className: "image-studio-line" },
                       h(
                         "select",
-                        { ref: modelRef, id: `${id}-model`, className: "image-studio-select", value: form.model, disabled: !keyConfigured, onChange: update("model") },
+                        { ref: modelRef, id: `${id}-model`, className: "image-studio-select", value: form.model, disabled: !keyConfigured, onChange: update2("model") },
                         h("option", { value: "" }, t("modelsChoose")),
                         catalog.data !== null && form.model !== "" && !models.some((model) => model.id === form.model) ? h("option", { value: form.model }, t("modelsUnavailable", { model: form.model })) : null,
                         ...models.map((model) => h("option", { key: model.id, value: model.id }, model.id))
@@ -1096,7 +1425,7 @@
                       rows: 4,
                       value: form.prompt,
                       placeholder: t("promptPlaceholder"),
-                      onChange: update("prompt")
+                      onChange: update2("prompt")
                     })
                   ),
                   form.mode === "edit" ? h(
@@ -1133,7 +1462,7 @@
                       placeholder: t("referencePlaceholder"),
                       onChange: (event) => {
                         setFileError(false);
-                        update("reference")(event);
+                        update2("reference")(event);
                       }
                     }),
                     h("p", { className: "image-studio-muted" }, t("referenceHint"))
@@ -1165,7 +1494,7 @@
                         t("ratio"),
                         h(
                           "select",
-                          { className: "image-studio-select", "aria-label": t("ratio"), value: form.ratio, disabled: form.custom, onChange: update("ratio") },
+                          { className: "image-studio-select", "aria-label": t("ratio"), value: form.ratio, disabled: form.custom, onChange: update2("ratio") },
                           h("option", { value: "" }, t("autoSize")),
                           h("option", { value: "1:1" }, "1:1"),
                           ...[["landscape", landscape], ["portrait", portrait]].map(([label, options]) => h("optgroup", { key: label, label: t(label) }, ...options.map(([ratio]) => h("option", { key: ratio, value: ratio }, ratio))))
@@ -1177,7 +1506,7 @@
                         t("tier"),
                         h(
                           "select",
-                          { className: "image-studio-select", "aria-label": t("tier"), value: preset ? form.tier : "", disabled: !preset, onChange: update("tier") },
+                          { className: "image-studio-select", "aria-label": t("tier"), value: preset ? form.tier : "", disabled: !preset, onChange: update2("tier") },
                           !preset && h("option", { value: "" }, t("autoTier")),
                           ...tiers.map((tier) => h("option", { key: tier, value: tier }, tier))
                         )
@@ -1198,7 +1527,7 @@
                           placeholder: "—",
                           value,
                           readOnly: !form.custom,
-                          onChange: form.custom ? update(name) : void 0
+                          onChange: form.custom ? update2(name) : void 0
                         })
                       ))
                     ),
@@ -1217,11 +1546,11 @@
                         { className: "image-studio-pair" },
                         field(
                           h("label", { className: "image-studio-label", htmlFor: `${id}-n` }, t("count")),
-                          h("input", { id: `${id}-n`, className: "image-studio-input", type: "number", min: 1, max: 10, value: form.n, onChange: update("n") })
+                          h("input", { id: `${id}-n`, className: "image-studio-input", type: "number", min: 1, max: 10, value: form.n, onChange: update2("n") })
                         ),
                         field(
                           h("label", { className: "image-studio-label", htmlFor: `${id}-quality` }, t("quality")),
-                          h("input", { id: `${id}-quality`, className: "image-studio-input", value: form.quality, onChange: update("quality") })
+                          h("input", { id: `${id}-quality`, className: "image-studio-input", value: form.quality, onChange: update2("quality") })
                         )
                       )
                     )
