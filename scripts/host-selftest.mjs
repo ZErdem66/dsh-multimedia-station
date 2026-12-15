@@ -6,7 +6,7 @@
  *
  *   node scripts/host-selftest.mjs
  *
- * When a DeepSeek Harness installation is reachable through `DSH_INSTALL_DIR`,
+ * When `--with-harness` is passed with an explicit `DSH_INSTALL_DIR`,
  * the tool output schemas are also checked with that installation's own JSON
  * Schema validator.
  */
@@ -17,6 +17,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { apply } from '../index.js'
+
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith('IMAGE_')) delete process.env[key]
+}
 
 const cwd = await mkdtemp(path.join(os.tmpdir(), 'image-host-'))
 const stateDir = await mkdtemp(path.join(os.tmpdir(), 'image-state-'))
@@ -56,15 +60,13 @@ const ctx = {
 apply(ctx, { stateDir })
 
 let validate = () => []
-const harnessTools = path.join(path.dirname(path.dirname(process.env.DSH_INSTALL_DIR ?? path.sep)), '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
-try {
+if (process.argv.includes('--with-harness')) {
+  assert.ok(process.env.DSH_INSTALL_DIR, 'Set DSH_INSTALL_DIR to use the installed validator')
+  const harnessTools = path.join(path.dirname(path.dirname(process.env.DSH_INSTALL_DIR)), '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
   const harness = await import(pathToFileURL(harnessTools).href)
   for (const def of tools) harness.assertSupportedJsonSchema(def.output.schema)
   validate = value => harness.validateJsonSchemaValue(value.schema, value.value)
   process.stdout.write('output schemas checked with the installed Harness validator\n')
-} catch (error) {
-  if (process.env.DSH_INSTALL_DIR || error.code !== 'ERR_MODULE_NOT_FOUND') throw error
-  process.stdout.write(`no Harness validator available (${error.code ?? error.message}): output schemas were not checked against it\n`)
 }
 
 const exec = { agent, signal: AbortSignal.timeout(20_000) }

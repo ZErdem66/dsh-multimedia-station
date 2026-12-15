@@ -1,0 +1,6 @@
+{
+  "files": { "includes": ["**/*.ts", "**/*.tsx", "!dist", "!node_modules"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
+  "linter": { "enabled": true }
+}

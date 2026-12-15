@@ -15,7 +15,7 @@
     "index.js",
     "client.js",
     "lib",
-    "scripts",
+    "scripts/image-studio.mjs",
     "skill",
     "cordis.patch.yml",
     "locale/*.json",
@@ -36,5 +36,22 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
     }
+  },
+  "scripts": {
+    "build": "node --experimental-strip-types scripts/build.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test:legacy": "node scripts/selftest.mjs && node scripts/host-selftest.mjs",
+    "test": "npm run test:legacy && npm run build && vitest run",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "pack:bundle": "npm run build && npm pack ./dist"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "22.20.8",
+    "esbuild": "0.27.7",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
   }
 }

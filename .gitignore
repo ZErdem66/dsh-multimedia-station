@@ -1,0 +1,12 @@
+node_modules/
+/dist/
+coverage/
+*.tsbuildinfo
+*.tgz
+*.log
+.env
+.env.*
+!.env.example
+*.local.json
+*.gguf
+.DS_Store

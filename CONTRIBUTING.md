@@ -1,0 +1,15 @@
+# Developing Multimedia Station
+
+Use Node.js 22.18+ or 24 LTS and npm. From the repository root:
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run pack:bundle
+```
+
+`check` runs strict TypeScript, Biome, the offline core/Host tests, an esbuild build and Vitest contracts. `npm run format` applies Biome fixes to TypeScript. Existing JavaScript is deliberately outside this migration boundary: keep the root Host and client entries installable directly from Git. Write new build tooling and tests in strict TypeScript. Commit lockfile updates with dependency changes.
+
+`npm run build` replaces only the generated `dist/` tree. The standalone bundle includes Node ESM entries, the browser loader script, the CLI and explicit runtime resources. `npm run pack:bundle` packages **that directory** into a local tarball. Neither step installs a plugin or modifies a DSH profile. Keep local settings, credentials, models and generated media outside the checkout.
+
+Tests use temporary directories and simulated services; no installed DSH, model, key, GPU or paid call is required. Vitest copies the built bundle outside the checkout, runs the Host contract against it and exercises client registrations in a VM. This checks the loader contract, not browser rendering. For optional schema validation, set `DSH_INSTALL_DIR` to a compatible Harness package directory with sibling `@deepseek-ai/dsh-tools`, then run `node scripts/host-selftest.mjs --with-harness`.
