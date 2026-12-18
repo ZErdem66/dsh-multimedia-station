@@ -1,3 +1,4 @@
+import {createAudioPanel,enAudio,zhAudio} from './audio.js'
 import {createPreview, enPreview, zhPreview} from './preview.js'
 import {isActive,isUncertain,profileToConfig,submissionBody} from './form.js'
 window.__ModuleLoader__.load({
@@ -5,6 +6,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    const AudioPanel = createAudioPanel(React)
     const Preview = createPreview(React)
     const { useCallback, useEffect, useId, useRef, useState } = React
 
@@ -14,7 +16,7 @@ window.__ModuleLoader__.load({
     const API = '/api/image-studio'
     const POLL_MS = 5000
     const en = {
-      ...enPreview,
+      ...enPreview, ...enAudio,
       list: 'List', gallery: 'Gallery', upload: 'Upload', pick: 'Choose from results', clear: 'Clear', download: 'Download',
       badFile: 'Choose a valid PNG, JPEG, WebP or GIF up to 16 MiB.', local: 'Local image · uploaded on submission',
       modelCount: '{count} models', needPrompt: 'Enter a prompt', needReference: 'Add a reference image', autoTier: 'Auto',
@@ -115,7 +117,7 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
-      ...zhPreview,
+      ...zhPreview, ...zhAudio,
       list: '列表', gallery: '画廊', upload: '上传图片', pick: '从生成记录选择', clear: '清除', download: '下载',
       badFile: '请选择 16 MiB 以内的 PNG、JPEG、WebP 或 GIF 图片。', local: '本地图片 · 提交时上传',
       title: '多媒体工作台', modelCount: '{count} 个模型', needPrompt: '请填写提示词', needReference: '请填写参考图路径', autoTier: '自动',
@@ -821,6 +823,7 @@ window.__ModuleLoader__.load({
               t('loadFailed', { message: state.error }), ' ',
               h('button', { type: 'button', className: 'image-studio-button', onClick: () => { void load() } }, t('retry'))) : null),
 
+          h(AudioPanel, {t,post}),
           h(Preview, {t}),
           h('details', {
             className: 'image-studio-details image-studio-connection', open: connectionOpen,

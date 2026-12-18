@@ -11,7 +11,7 @@ import {
 
 interface ReactApi {
   createElement: (
-    tag: string,
+    tag: string | ((...args: never[]) => unknown),
     props: Record<string, unknown> | null,
     ...children: unknown[]
   ) => unknown
@@ -50,12 +50,22 @@ export const zhPreview = {
   specRequest: '请求',
 }
 export function createPreview({ createElement: h, useState }: ReactApi) {
-  return function Preview({ t }: { t: (key: string) => string }) {
+  return function Preview({
+    t,
+    initialSpec,
+    initialPreset = {},
+    onEdit,
+  }: {
+    t: (key: string) => string
+    initialSpec?: unknown
+    initialPreset?: Preset
+    onEdit?: (p: Preset) => void
+  }) {
     const [source, setSource] = useState(''),
-      [model, setModel] = useState<ModelSchema | null>(null),
-      [draft, setDraft] = useState<Preset>({}),
+      [model, setModel] = useState<ModelSchema | null>(initialSpec ? parseSpec(initialSpec) : null),
+      [draft, setDraft] = useState<Preset>(initialPreset),
       [error, setError] = useState(''),
-      [text, setText] = useState('{}')
+      [text, setText] = useState(JSON.stringify(initialPreset, null, 2))
     const button = (label: string, onClick: () => void, disabled = false) =>
       h('button', { className: 'image-studio-button', type: 'button', onClick, disabled }, t(label))
     const area = (label: string, value: string, set: (value: string) => void) =>
@@ -74,6 +84,7 @@ export function createPreview({ createElement: h, useState }: ReactApi) {
           if (!object(raw) || scopes.some((s) => Object.hasOwn(raw, s) && !object(raw[s])))
             throw new Error(t('specPreset'))
           setDraft(raw)
+          onEdit?.(raw)
         } else setModel(parseSpec(JSON.parse(source)))
         setError('')
       } catch (e) {
@@ -91,6 +102,7 @@ export function createPreview({ createElement: h, useState }: ReactApi) {
       const set = (v: unknown) => {
         const next = update(draft, field, v)
         setDraft(next)
+        onEdit?.(next)
         setText(JSON.stringify(next, null, 2))
       }
       const props = {
@@ -156,9 +168,9 @@ export function createPreview({ createElement: h, useState }: ReactApi) {
       h(
         'div',
         { className: 'image-studio-row' },
-        h('small', null, t('specHelp')),
-        area('audio.cpp model_specs JSON', source, setSource),
-        button('specApply', () => apply(false)),
+        !initialSpec && h('small', null, t('specHelp')),
+        !initialSpec && area('audio.cpp model_specs JSON', source, setSource),
+        !initialSpec && button('specApply', () => apply(false)),
         error && h('p', { role: 'alert' }, error),
         model &&
           result &&

@@ -5,6 +5,7 @@ import { build } from 'esbuild'
 const root = dirname(import.meta.dirname)
 const write = process.argv.includes('--write')
 for (const [source, output, browser] of [
+  ['src/audiocpp/host.ts', 'lib/audio.js', false],
   ['src/image/core.ts', 'lib/core.js', false],
   ['src/shared/tasks.ts', 'lib/tasks.js', false],
   ['src/client/panel.js', 'client.js', true],

@@ -30,6 +30,7 @@ import {
   taskBasename,
   waitForTask,
 } from './lib/core.js'
+import { createAudio } from './lib/audio.js'
 import { createRoutes } from './lib/http.js'
 import { TaskStore } from './lib/tasks.js'
 
@@ -1153,10 +1154,13 @@ function registerSkill(ctx, config) {
 export function apply(ctx, config) {
   const settings = config ?? {}
   const studio = createStudio(ctx, settings)
+  const audio = createAudio(path.join(path.resolve(text(settings.stateDir, path.join(process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'), 'image-studio'))), 'audio'))
+  ctx.effect(() => () => audio.dispose(), 'multimedia-station: audio runtime')
 
   try {
     const provide = typeof ctx.provide === 'function' ? ctx.provide.bind(ctx) : ctx.reflect.provide.bind(ctx.reflect)
     const dispose = provide('imageStudio', {
+      withModel: audio.withModel,
       status: () => studio.status(),
       listModels: options => studio.catalog(options),
       submit: request => studio.submit(request),
@@ -1178,7 +1182,7 @@ export function apply(ctx, config) {
 
   if (settings.registerRoutes !== false) {
     ctx.inject(['connection'], function registerBrowserRoutes(scoped) {
-      for (const route of createRoutes(studio)) {
+      for (const route of [...createRoutes(studio), audio.route]) {
         try {
           scoped.effect(() => scoped.connection.fetch.register(route), `image-studio: route ${route.path}`)
           studio.recordRoute()

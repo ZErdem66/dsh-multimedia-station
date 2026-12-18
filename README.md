@@ -85,3 +85,15 @@ node scripts/image-studio.mjs task --task <task_id> --wait
 ```
 
 The CLI needs Node.js 22 or newer and nothing else.
+
+## Local audio.cpp runtime
+
+Use a trusted local audio.cpp installation containing `audiocpp_server`, the matching sibling `audiocpp_cli` and `model_specs/`. Before opening the panel, set both `DSH_AUDIOCPP_SERVER` (canonical absolute executable path) and `DSH_AUDIOCPP_ROOT` (approved model directory) in the Host environment or create a private `$DSH_HOME/image-studio/audio/trust.json` (under `stateDir/audio` for custom state). Example:
+
+```json
+{"servers":["/opt/audio/bin/audiocpp_server"],"roots":["/opt/models"]}
+```
+
+Keep the entire installation and the approved model tree under your control. Only approve trusted binaries, dependencies, model packages and specifications. The browser cannot add executable paths. The environment pair takes precedence over the local file. Use the authenticated loopback Web UI: open Local audio, refresh, choose the approved server, set idle minutes (0 disables; default 10) and save/detect. Choose the device, family, task and mode from the runtime list. Enter an absolute GGUF path or package directory with GGUF files, optionally load the parameter form and edit overrides, then save. Re-run detection before editing after a Host restart. Offline profiles survive unmounts; edit the path and save after remounting. Removing a profile never deletes models.
+
+Start registers one lazy model on an ephemeral loopback port; ready means service and model registration, not weight load or successful synthesis. Stop waits for outstanding leases. `imageStudio.withModel(profileId, async ({url,model}) => ...)` serializes Host callers; finish consuming the response inside the callback. Changing models waits for the old child to exit. Status checks do not extend idle time. Editing the active profile or changing the service/timeout stops the child. Local options containing file paths or scripts are excluded from this interface. No inference is triggered by discovery or preview.

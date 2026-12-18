@@ -197,8 +197,13 @@
     specRequest: "请求"
   };
   function createPreview({ createElement: h, useState }) {
-    return function Preview({ t }) {
-      const [source, setSource] = useState(""), [model, setModel] = useState(null), [draft, setDraft] = useState({}), [error, setError] = useState(""), [text, setText] = useState("{}");
+    return function Preview({
+      t,
+      initialSpec,
+      initialPreset = {},
+      onEdit
+    }) {
+      const [source, setSource] = useState(""), [model, setModel] = useState(initialSpec ? parseSpec(initialSpec) : null), [draft, setDraft] = useState(initialPreset), [error, setError] = useState(""), [text, setText] = useState(JSON.stringify(initialPreset, null, 2));
       const button = (label, onClick, disabled = false) => h("button", { className: "image-studio-button", type: "button", onClick, disabled }, t(label));
       const area = (label, value, set) => h("textarea", {
         className: "image-studio-input",
@@ -215,6 +220,7 @@
             if (!object(raw) || scopes.some((s) => Object.hasOwn(raw, s) && !object(raw[s])))
               throw new Error(t("specPreset"));
             setDraft(raw);
+            onEdit?.(raw);
           } else setModel(parseSpec(JSON.parse(source)));
           setError("");
         } catch (e) {
@@ -229,6 +235,7 @@
         const set = (v) => {
           const next = update(draft, field, v);
           setDraft(next);
+          onEdit?.(next);
           setText(JSON.stringify(next, null, 2));
         };
         const props = {
@@ -287,9 +294,9 @@
         h(
           "div",
           { className: "image-studio-row" },
-          h("small", null, t("specHelp")),
-          area("audio.cpp model_specs JSON", source, setSource),
-          button("specApply", () => apply(false)),
+          !initialSpec && h("small", null, t("specHelp")),
+          !initialSpec && area("audio.cpp model_specs JSON", source, setSource),
+          !initialSpec && button("specApply", () => apply(false)),
           error && h("p", { role: "alert" }, error),
           model && result && h(
             "div",
@@ -320,6 +327,273 @@
             }),
             result.overrides ? area(t("specOutput"), JSON.stringify(result.overrides, null, 2), () => {
             }) : h("p", { role: "alert" }, t("specInvalid"))
+          )
+        )
+      );
+    };
+  }
+
+  // src/client/audio.ts
+  var empty = {
+    id: "",
+    name: "",
+    path: "",
+    family: "",
+    task: "",
+    mode: "offline",
+    device: "",
+    options: {}
+  };
+  var enAudio = {
+    audioTitle: "Local audio · audio.cpp",
+    audioRefresh: "Refresh",
+    audioDetect: "Save and detect",
+    audioDevice: "Device",
+    audioFamily: "Family",
+    audioTask: "Task",
+    audioMode: "Mode",
+    audioName: "Profile name",
+    audioPath: "GGUF file or package folder",
+    audioIdle: "Stop after idle minutes (0 = keep running)",
+    audioSave: "Save profile",
+    audioRemove: "Remove profile",
+    audioEdit: "Edit / relocate",
+    audioNew: "New profile",
+    audioStart: "Start",
+    audioStop: "Stop server",
+    audioOffline: "Offline",
+    audioHelp: "Approve local paths in trust.json under this private folder (servers and roots arrays), then refresh.",
+    audioReady: "Ready · weights load on first request",
+    audioLoad: "Load parameter form",
+    audioStopped: "Stopped",
+    audioBusy: "Working…"
+  };
+  var zhAudio = {
+    audioTitle: "本地音频 · audio.cpp",
+    audioRefresh: "刷新",
+    audioDetect: "保存并探测",
+    audioDevice: "设备",
+    audioFamily: "模型家族",
+    audioTask: "任务",
+    audioMode: "模式",
+    audioName: "档案名称",
+    audioPath: "GGUF 文件或模型包目录",
+    audioIdle: "空闲停止分钟数（0 为常驻）",
+    audioSave: "保存档案",
+    audioRemove: "移除档案",
+    audioEdit: "编辑 / 重新定位",
+    audioNew: "新建档案",
+    audioStart: "启动",
+    audioStop: "停止服务",
+    audioOffline: "离线",
+    audioHelp: "请在以下私有目录的 trust.json 设置获准程序 servers 和模型根目录 roots 两个数组，再刷新。",
+    audioReady: "服务就绪 · 首次请求时加载权重",
+    audioLoad: "载入参数表单",
+    audioStopped: "已停止",
+    audioBusy: "处理中…"
+  };
+  function createAudioPanel(React) {
+    const Preview = createPreview(React), { createElement: h, useState, useEffect } = React;
+    return function AudioPanel({
+      post,
+      t
+    }) {
+      const [data, setData] = useState(null), [status, setStatus] = useState(null), [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [server, setServer] = useState(""), [minutes, setMinutes] = useState("10"), [draft, setDraft] = useState(empty), [spec, setSpec] = useState(null);
+      async function run(action, extra = {}) {
+        setBusy(true);
+        setError("");
+        try {
+          const result = await post("/audio", { action, ...extra });
+          if (action === "spec") {
+            setSpec(result.spec);
+            return;
+          }
+          setData(result);
+          setStatus(result.status);
+          setServer(result.server || result.servers[0] || "");
+          setMinutes(String(result.minutes));
+          if (["configure", "save", "remove"].includes(action)) {
+            setDraft(empty);
+            setSpec(null);
+          }
+        } catch (e) {
+          setError(String(e));
+        } finally {
+          setBusy(false);
+        }
+      }
+      useEffect(() => {
+        if (!open || busy) return;
+        let active = true;
+        const timer = setInterval(() => {
+          void post("/audio", { action: "status" }).then((x) => {
+            if (active) setStatus(x);
+          }).catch((e) => {
+            if (active) setError(String(e));
+          });
+        }, 3e3);
+        return () => {
+          active = false;
+          clearInterval(timer);
+        };
+      }, [open, busy, post]);
+      const button = (key, click, disabled = false) => h(
+        "button",
+        {
+          className: "image-studio-button",
+          type: "button",
+          disabled: busy || disabled,
+          onClick: click
+        },
+        t(key)
+      );
+      const field = (label, value, change, list) => {
+        const props = {
+          className: list ? "image-studio-select" : "image-studio-input",
+          value,
+          disabled: busy,
+          onChange: (e) => change(e.currentTarget.value)
+        };
+        return h(
+          "label",
+          { className: "image-studio-cell" },
+          label,
+          list ? h(
+            "select",
+            props,
+            h("option", { value: "" }, "—"),
+            ...list.map(([id, name]) => h("option", { key: id, value: id }, name ?? id))
+          ) : h("input", props)
+        );
+      };
+      const cat = data?.catalog, tasks = cat?.loaders[draft.family] ?? {}, modes = tasks[draft.task] ?? [];
+      const line = (...items) => h("div", { className: "image-studio-line" }, ...items);
+      return h(
+        "details",
+        {
+          className: "image-studio-details image-studio-connection",
+          onToggle: (e) => {
+            const value = e.currentTarget.open;
+            setOpen(value);
+            if (value && !data) void run("read");
+          }
+        },
+        h("summary", null, t("audioTitle")),
+        h(
+          "div",
+          { className: "image-studio-row" },
+          line(
+            button("audioRefresh", () => run("read")),
+            button("audioStop", () => run("stop"), !status?.activeId),
+            busy ? t("audioBusy") : null
+          ),
+          error && h("p", { role: "alert" }, error),
+          status && h(
+            "div",
+            null,
+            status.phase === "ready" ? t("audioReady") : status.phase === "stopped" ? t("audioStopped") : status.phase,
+            " ",
+            data?.profiles.find((x) => x.id === status.activeId)?.name
+          ),
+          status && status.logs.length > 0 && h(
+            "pre",
+            { style: { maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap" } },
+            status.logs.join("\n")
+          ),
+          data && h(
+            "div",
+            { className: "image-studio-row" },
+            h("small", { style: { overflowWrap: "anywhere" } }, t("audioHelp"), " ", data.dir),
+            field(
+              "audiocpp_server",
+              server,
+              setServer,
+              data.servers.map((s) => [s])
+            ),
+            field(t("audioIdle"), minutes, setMinutes),
+            button(
+              "audioDetect",
+              () => run("configure", { server, minutes: Number(minutes) }),
+              !server || !minutes.trim()
+            ),
+            ...data.profiles.map(
+              (p) => h(
+                "div",
+                { className: "image-studio-card", key: p.id },
+                h("strong", null, p.name, p.online ? "" : ` · ${t("audioOffline")}`),
+                h(
+                  "small",
+                  { style: { overflowWrap: "anywhere" } },
+                  p.family,
+                  " · ",
+                  p.task,
+                  " · ",
+                  p.path
+                ),
+                line(
+                  button("audioStart", () => run("start", { id: p.id }), !p.online),
+                  button(
+                    "audioEdit",
+                    () => {
+                      setDraft(p);
+                      setSpec(null);
+                    },
+                    !cat
+                  ),
+                  button("audioRemove", () => run("remove", { id: p.id }))
+                )
+              )
+            ),
+            cat && h(
+              "div",
+              { className: "image-studio-row" },
+              button("audioNew", () => {
+                setDraft(empty);
+                setSpec(null);
+              }),
+              field(t("audioName"), draft.name, (name) => setDraft({ ...draft, name })),
+              field(t("audioPath"), draft.path, (path) => setDraft({ ...draft, path })),
+              h("small", { style: { overflowWrap: "anywhere" } }, data.roots.join(" · ")),
+              field(
+                t("audioDevice"),
+                draft.device,
+                (device) => setDraft({ ...draft, device }),
+                cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`])
+              ),
+              field(
+                t("audioFamily"),
+                draft.family,
+                (family) => {
+                  setDraft({ ...draft, family, task: "", options: {} });
+                  setSpec(null);
+                },
+                Object.keys(cat.loaders).sort().map((s) => [s])
+              ),
+              field(
+                t("audioTask"),
+                draft.task,
+                (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? "" }),
+                Object.keys(tasks).map((s) => [s])
+              ),
+              field(
+                t("audioMode"),
+                draft.mode,
+                (mode) => setDraft({ ...draft, mode }),
+                modes.map((s) => [s])
+              ),
+              button("audioLoad", () => run("spec", { family: draft.family }), !draft.family),
+              spec ? h(Preview, {
+                t,
+                initialSpec: spec,
+                initialPreset: draft.options,
+                onEdit: (options) => setDraft({ ...draft, options })
+              }) : null,
+              button(
+                "audioSave",
+                () => run("save", { profile: draft }),
+                !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode)
+              )
+            )
           )
         )
       );
@@ -364,6 +638,7 @@
     factory(require2) {
       const React = require2("react");
       const h = React.createElement;
+      const AudioPanel = createAudioPanel(React);
       const Preview = createPreview(React);
       const { useCallback, useEffect, useId, useRef, useState } = React;
       const NS = "imageStudio";
@@ -373,6 +648,7 @@
       const POLL_MS = 5e3;
       const en = {
         ...enPreview,
+        ...enAudio,
         list: "List",
         gallery: "Gallery",
         upload: "Upload",
@@ -494,6 +770,7 @@
       };
       const zh = {
         ...zhPreview,
+        ...zhAudio,
         list: "列表",
         gallery: "画廊",
         upload: "上传图片",
@@ -1246,6 +1523,7 @@
                   } }, t("retry"))
                 ) : null
               ),
+              h(AudioPanel, { t, post }),
               h(Preview, { t }),
               h(
                 "details",
