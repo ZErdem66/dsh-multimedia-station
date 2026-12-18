@@ -844,7 +844,7 @@ window.__ModuleLoader__.load({
             key: name, role: 'tabpanel', id: `${id}-panel-${name}`, hidden: workload !== name,
             'aria-labelledby': `${id}-tab-${name}`,
           }, name !== 'image' ? h(React.Fragment, null,
-            h(AudioPanel, {t, post, workload: name, visible: visible && workload === name}),
+            h(AudioPanel, {t, post, key: sessionId, sessionId, workload: name, visible: visible && workload === name}),
             h('details', {className: 'image-studio-details'}, h('summary', null, t('advancedTools')), h(Preview, {t})),
           ) : h(React.Fragment, null,
             state.status && state.status.routes && state.status.routes.registered === 0

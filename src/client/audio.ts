@@ -1,5 +1,6 @@
 import type { Profile } from '../audiocpp/host.js'
 import type { Preset } from '../shared/parameters.js'
+import { createComposer, enCompose, zhCompose } from './composer.js'
 import { createPreview } from './preview.js'
 
 interface Status {
@@ -34,7 +35,7 @@ const empty: Profile = {
 const tasksByPage = { music: ['gen'], speech: ['tts', 'clon', 'vdes'] }
 type Workload = keyof typeof tasksByPage
 export const enAudio = {
-  audioUnavailable: 'Manage local models here. Audio synthesis is not available yet.',
+  ...enCompose,
   audioShared: 'Shared server',
   audioEmpty: 'No profiles yet. Save and detect the server to add one.',
   audioDetectHint: 'Save and detect to edit profiles.',
@@ -64,7 +65,7 @@ export const enAudio = {
   audioBusy: 'Working…',
 }
 export const zhAudio = {
-  audioUnavailable: '当前可管理本地模型，音频合成尚未开放。',
+  ...zhCompose,
   audioShared: '共享服务',
   audioEmpty: '暂无档案。请先保存并探测服务，再添加档案。',
   audioDetectHint: '编辑档案前请先保存并探测。',
@@ -98,14 +99,17 @@ export function createAudioPanel(
     useEffect: (callback: () => undefined | (() => void), deps: unknown[]) => void
   },
 ) {
-  const Preview = createPreview(React),
+  const Composer = createComposer(React),
+    Preview = createPreview(React),
     { createElement: h, useState, useEffect } = React
   return function AudioPanel({
     post,
     t,
+    sessionId,
     workload,
     visible,
   }: {
+    sessionId?: string
     workload: Workload
     visible: boolean
     post: (path: string, data: unknown) => Promise<unknown>
@@ -213,149 +217,161 @@ export function createAudioPanel(
     return h(
       'div',
       { className: 'image-studio-row' },
-      h('p', { className: 'image-studio-notice' }, t('audioUnavailable')),
+      error && h('p', { role: 'alert' }, error),
+      h(Composer, { sessionId, profiles, workload, t, visible, post, onStatus: setStatus }),
       h(
-        'div',
-        { className: 'image-studio-card' },
-        h('strong', null, t('audioTitle'), ' · ', t('audioShared')),
-        line(
-          button('audioRefresh', () => run('read')),
-          button('audioStop', () => run('stop'), !status?.activeId),
-          busy ? t('audioBusy') : null,
-        ),
-        error && h('p', { role: 'alert' }, error),
-        status &&
-          h(
-            'div',
-            null,
-            status.phase === 'ready'
-              ? t('audioReady')
-              : status.phase === 'stopped'
-                ? t('audioStopped')
-                : status.phase,
-            ' ',
-            data?.profiles.find((x) => x.id === status.activeId)?.name,
-          ),
-        status &&
-          status.logs.length > 0 &&
-          h(
-            'pre',
-            { style: { maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap' } },
-            status.logs.join('\n'),
-          ),
-        data &&
-          h(
-            'div',
-            { className: 'image-studio-row' },
-            h('small', { style: { overflowWrap: 'anywhere' } }, t('audioHelp'), ' ', data.dir),
-            field(
-              'audiocpp_server',
-              server,
-              (v) => {
-                setChanged(true)
-                setServer(v)
-              },
-              data.servers.map((s) => [s]),
-            ),
-            field(t('audioIdle'), minutes, (v) => {
-              setChanged(true)
-              setMinutes(v)
-            }),
-            button(
-              'audioDetect',
-              () => run('configure', { server, minutes: Number(minutes) }),
-              !server || !minutes.trim(),
-            ),
-            !cat && profiles.length > 0 && h('small', null, t('audioDetectHint')),
-          ),
-      ),
-      data && profiles.length === 0 && h('p', { className: 'image-studio-muted' }, t('audioEmpty')),
-      ...profiles.map((p) =>
-        h(
-          'div',
-          { className: 'image-studio-card', key: p.id },
-          h('strong', null, p.name, p.online ? '' : ` · ${t('audioOffline')}`),
-          h(
-            'small',
-            { style: { overflowWrap: 'anywhere' } },
-            p.family,
-            ' · ',
-            p.task,
-            ' · ',
-            p.path,
-          ),
-          line(
-            button('audioStart', () => run('start', { id: p.id }), !p.online),
-            button(
-              'audioEdit',
-              () => {
-                setDraft(p)
-                setSpec(null)
-              },
-              !cat,
-            ),
-            button('audioRemove', () => run('remove', { id: p.id })),
-          ),
-        ),
-      ),
-      cat &&
+        'details',
+        { className: 'image-studio-details' },
+        h('summary', null, t('audioManage')),
         h(
           'div',
           { className: 'image-studio-row' },
-          button('audioNew', () => {
-            setDraft(empty)
-            setSpec(null)
-          }),
-          field(t('audioName'), draft.name, (name) => setDraft({ ...draft, name })),
-          field(t('audioPath'), draft.path, (path) => setDraft({ ...draft, path })),
-          h('small', { style: { overflowWrap: 'anywhere' } }, data?.roots.join(' · ')),
-          field(
-            t('audioDevice'),
-            draft.device,
-            (device) => setDraft({ ...draft, device }),
-            cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`]),
+          h(
+            'div',
+            { className: 'image-studio-card' },
+            h('strong', null, t('audioTitle'), ' · ', t('audioShared')),
+            line(
+              button('audioRefresh', () => run('read')),
+              button('audioStop', () => run('stop'), !status?.activeId),
+              busy ? t('audioBusy') : null,
+            ),
+
+            status &&
+              h(
+                'div',
+                null,
+                status.phase === 'ready'
+                  ? t('audioReady')
+                  : status.phase === 'stopped'
+                    ? t('audioStopped')
+                    : status.phase,
+                ' ',
+                data?.profiles.find((x) => x.id === status.activeId)?.name,
+              ),
+            status &&
+              status.logs.length > 0 &&
+              h(
+                'pre',
+                { style: { maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap' } },
+                status.logs.join('\n'),
+              ),
+            data &&
+              h(
+                'div',
+                { className: 'image-studio-row' },
+                h('small', { style: { overflowWrap: 'anywhere' } }, t('audioHelp'), ' ', data.dir),
+                field(
+                  'audiocpp_server',
+                  server,
+                  (v) => {
+                    setChanged(true)
+                    setServer(v)
+                  },
+                  data.servers.map((s) => [s]),
+                ),
+                field(t('audioIdle'), minutes, (v) => {
+                  setChanged(true)
+                  setMinutes(v)
+                }),
+                button(
+                  'audioDetect',
+                  () => run('configure', { server, minutes: Number(minutes) }),
+                  !server || !minutes.trim(),
+                ),
+                !cat && profiles.length > 0 && h('small', null, t('audioDetectHint')),
+              ),
           ),
-          field(
-            t('audioFamily'),
-            draft.family,
-            (family) => {
-              setDraft({ ...draft, family, task: '', options: {} })
-              setSpec(null)
-            },
-            Object.keys(cat.loaders)
-              .filter((f) => Object.keys(cat.loaders[f] ?? {}).some(accepts))
-              .sort()
-              .map((s) => [s]),
+          data &&
+            profiles.length === 0 &&
+            h('p', { className: 'image-studio-muted' }, t('audioEmpty')),
+          ...profiles.map((p) =>
+            h(
+              'div',
+              { className: 'image-studio-card', key: p.id },
+              h('strong', null, p.name, p.online ? '' : ` · ${t('audioOffline')}`),
+              h(
+                'small',
+                { style: { overflowWrap: 'anywhere' } },
+                p.family,
+                ' · ',
+                p.task,
+                ' · ',
+                p.path,
+              ),
+              line(
+                button('audioStart', () => run('start', { id: p.id }), !p.online),
+                button(
+                  'audioEdit',
+                  () => {
+                    setDraft(p)
+                    setSpec(null)
+                  },
+                  !cat,
+                ),
+                button('audioRemove', () => run('remove', { id: p.id })),
+              ),
+            ),
           ),
-          field(
-            t('audioTask'),
-            draft.task,
-            (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? '' }),
-            Object.keys(tasks)
-              .filter(accepts)
-              .map((s) => [s]),
-          ),
-          field(
-            t('audioMode'),
-            draft.mode,
-            (mode) => setDraft({ ...draft, mode }),
-            modes.map((s) => [s]),
-          ),
-          button('audioLoad', () => run('spec', { family: draft.family }), !draft.family),
-          spec
-            ? h(Preview, {
-                t,
-                initialSpec: spec,
-                initialPreset: draft.options,
-                onEdit: (options: Preset) => setDraft({ ...draft, options }),
-              })
-            : null,
-          button(
-            'audioSave',
-            () => run('save', { profile: draft }),
-            !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode),
-          ),
+          cat &&
+            h(
+              'div',
+              { className: 'image-studio-row' },
+              button('audioNew', () => {
+                setDraft(empty)
+                setSpec(null)
+              }),
+              field(t('audioName'), draft.name, (name) => setDraft({ ...draft, name })),
+              field(t('audioPath'), draft.path, (path) => setDraft({ ...draft, path })),
+              h('small', { style: { overflowWrap: 'anywhere' } }, data?.roots.join(' · ')),
+              field(
+                t('audioDevice'),
+                draft.device,
+                (device) => setDraft({ ...draft, device }),
+                cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`]),
+              ),
+              field(
+                t('audioFamily'),
+                draft.family,
+                (family) => {
+                  setDraft({ ...draft, family, task: '', options: {} })
+                  setSpec(null)
+                },
+                Object.keys(cat.loaders)
+                  .filter((f) => Object.keys(cat.loaders[f] ?? {}).some(accepts))
+                  .sort()
+                  .map((s) => [s]),
+              ),
+              field(
+                t('audioTask'),
+                draft.task,
+                (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? '' }),
+                Object.keys(tasks)
+                  .filter(accepts)
+                  .map((s) => [s]),
+              ),
+              field(
+                t('audioMode'),
+                draft.mode,
+                (mode) => setDraft({ ...draft, mode }),
+                modes.map((s) => [s]),
+              ),
+              button('audioLoad', () => run('spec', { family: draft.family }), !draft.family),
+              spec
+                ? h(Preview, {
+                    t,
+                    initialSpec: spec,
+                    initialPreset: draft.options,
+                    onEdit: (options: Preset) => setDraft({ ...draft, options }),
+                  })
+                : null,
+              button(
+                'audioSave',
+                () => run('save', { profile: draft }),
+                !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode),
+              ),
+            ),
         ),
+      ),
     )
   }
 }

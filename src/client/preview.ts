@@ -52,11 +52,13 @@ export const zhPreview = {
 export function createPreview({ createElement: h, useState }: ReactApi) {
   return function Preview({
     t,
+    compact,
     initialSpec,
     initialPreset = {},
     onEdit,
   }: {
     t: (key: string) => string
+    compact?: boolean
     initialSpec?: unknown
     initialPreset?: Preset
     onEdit?: (p: Preset) => void
@@ -161,6 +163,8 @@ export function createPreview({ createElement: h, useState }: ReactApi) {
           ),
       )
     }
+    if (compact && model)
+      return h('div', { className: 'image-studio-row' }, ...model.fields.map(render))
     return h(
       'details',
       { className: 'image-studio-details image-studio-connection' },

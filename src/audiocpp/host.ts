@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'nod
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { evaluate, object, type Preset } from '../shared/parameters.js'
+import { jobs } from './generate.js'
 import { type Endpoint, environment, Runtime } from './runtime.js'
 import { parseSpec } from './spec.js'
 
@@ -127,7 +128,14 @@ function profile(raw: unknown): Profile {
   )
   return { id: valid(id) ? id : randomUUID(), name, path, family, task, mode, device, options }
 }
-export function createAudio(dir: string, probe = discover, runtime = new Runtime()) {
+export function createAudio(
+  dir: string,
+  probe = discover,
+  runtime = new Runtime(),
+  target: (sessionId: string, saving: boolean) => Promise<string> = async () => {
+    throw Error('No session resolver')
+  },
+) {
   const file = join(dir, 'profiles.json')
   let catalog: Discovery | undefined
   let selected = ''
@@ -245,15 +253,31 @@ export function createAudio(dir: string, probe = discover, runtime = new Runtime
       return resolve(s, p)
     }, use)
   }
+  const queue = jobs(dir, target, (profile, use) =>
+    runtime.withModel(async () => {
+      const s = await state()
+      check(
+        JSON.stringify(s.profiles.find((p) => p.id === profile.id)) === JSON.stringify(profile),
+        'Profile changed while queued',
+      )
+      return resolve(s, profile)
+    }, use),
+  )
   async function action(body: unknown) {
     check(object(body))
     const { action } = body
+    if (action === 'history') return { items: await queue.history(body), status: runtime.status() }
     if (action === 'stop') await runtime.stop()
     if (action === 'start') {
       check(valid(body.id))
       await withModel(body.id, async () => {})
     }
     const s = await state()
+    if (action === 'generate') {
+      const p = s.profiles.find((p) => p.id === body.profileId)
+      check(p, 'Unknown profile')
+      return queue.submit(body, p, parseSpec(await inspect(s.server, p.family)))
+    }
     if (action === 'spec') {
       check(valid(body.family))
       return { spec: await inspect(s.server, body.family) }
@@ -338,8 +362,11 @@ export function createAudio(dir: string, probe = discover, runtime = new Runtime
         return send({ error: { message: 'Local JSON required' } }, 403)
       try {
         const text = await req.text()
-        check(text.length <= 65536)
-        return send(await command(JSON.parse(text)))
+        check(text.length <= 12 * 1024 * 1024, 'Reference WAV limit: 8 MiB')
+        const body = JSON.parse(text)
+        if (body?.action === 'download') return await queue.download(body)
+        check(body?.action === 'generate' || text.length <= 65536)
+        return send(await command(body))
       } catch (e) {
         return send(
           {

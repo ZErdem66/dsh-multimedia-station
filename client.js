@@ -199,6 +199,7 @@
   function createPreview({ createElement: h, useState }) {
     return function Preview({
       t,
+      compact,
       initialSpec,
       initialPreset = {},
       onEdit
@@ -287,6 +288,8 @@
           )
         );
       }
+      if (compact && model)
+        return h("div", { className: "image-studio-row" }, ...model.fields.map(render));
       return h(
         "details",
         { className: "image-studio-details image-studio-connection" },
@@ -333,6 +336,366 @@
     };
   }
 
+  // src/client/composer.ts
+  var enCompose = {
+    voiceDesign: "Voice design",
+    voiceReference: "Reference WAV",
+    voicePrompt: "Voice description",
+    referenceWords: "Exact words in the recording",
+    audioScript: "Text to speak",
+    musicStyle: "Music description",
+    musicLyrics: "Lyrics",
+    musicOnly: "Instrumental",
+    musicSeconds: "Duration (seconds)",
+    generateMusic: "Generate music",
+    generateSpeech: "Generate speech",
+    audioOptions: "Advanced parameters",
+    audioHistory: "Recent audio",
+    wavHelp: "Select an authorized WAV recording (up to 8 MiB).",
+    wavError: "Invalid WAV or larger than 8 MiB",
+    audioModel: "Offline model",
+    audioNone: "Add a supported offline profile in Local audio settings.",
+    audioPending: "Generating locally…",
+    audioPlay: "Load player",
+    audioDownload: "Download WAV",
+    emotionText: "Emotion description",
+    emotionStrength: "Emotion strength (0–1)",
+    dramaHelp: "Use [sighs] or [laughs] in the script. Set sentence splitting in advanced parameters.",
+    audioManage: "Local audio settings",
+    audioQueued: "Queued",
+    audioDone: "Saved",
+    audioFailed: "Failed",
+    audioReset: "Use model default"
+  };
+  var zhCompose = {
+    voiceDesign: "音色设计",
+    voiceReference: "参考音频",
+    voicePrompt: "音色描述",
+    referenceWords: "参考音频原文",
+    audioScript: "朗读文本",
+    musicStyle: "音乐描述",
+    musicLyrics: "歌词",
+    musicOnly: "纯音乐",
+    musicSeconds: "时长（秒）",
+    generateMusic: "生成音乐",
+    generateSpeech: "生成语音",
+    audioOptions: "高级参数",
+    audioHistory: "音频记录",
+    wavHelp: "选择已获授权的 WAV 录音，最多 8 MiB。",
+    wavError: "无效 WAV 或文件大于 8 MiB",
+    audioModel: "离线模型",
+    audioNone: "请在本地音频设置中添加支持的离线档案。",
+    audioPending: "正在本地生成…",
+    audioPlay: "加载播放器",
+    audioDownload: "下载 WAV",
+    emotionText: "情绪描述",
+    emotionStrength: "情绪强度（0–1）",
+    dramaHelp: "可在台词中加入 [sighs]、[laughs] 等表达标签。分段模式可在高级参数中设置。",
+    audioManage: "本地音频设置",
+    audioQueued: "排队中",
+    audioDone: "已保存",
+    audioFailed: "失败",
+    audioReset: "使用模型默认值"
+  };
+  var active = (r) => r.status === "queued" || r.status === "running";
+  function readWav(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+  function createComposer(React) {
+    const { createElement: h, useState, useEffect } = React, Editor = createPreview(React);
+    function Player({
+      record: r,
+      t,
+      visible
+    }) {
+      const [url, setUrl] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
+      useEffect(
+        () => () => {
+          if (url) URL.revokeObjectURL(url);
+        },
+        [url]
+      );
+      async function load() {
+        setBusy(true);
+        try {
+          const res = await fetch("/api/image-studio/audio", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "download",
+              sessionId: r.sessionId,
+              id: r.id,
+              kind: r.kind
+            })
+          });
+          if (!res.ok) throw Error(`HTTP ${res.status}`);
+          setUrl(URL.createObjectURL(await res.blob()));
+          setError("");
+        } catch (e) {
+          setError(String(e));
+        } finally {
+          setBusy(false);
+        }
+      }
+      return h(
+        "div",
+        { className: "image-studio-row" },
+        error && h("span", { role: "alert" }, error),
+        url ? visible && h("audio", { controls: true, src: url, style: { width: "100%", minWidth: 0 } }) : h(
+          "button",
+          { className: "image-studio-button", disabled: busy, onClick: load },
+          t(busy ? "audioBusy" : "audioPlay")
+        ),
+        url && h("a", { href: url, download: `${r.kind}-${r.id}.wav` }, t("audioDownload"))
+      );
+    }
+    return function Composer({ post, t, workload, sessionId, visible, profiles, onStatus }) {
+      const music = workload === "music";
+      const eligible = profiles.filter(
+        (p) => p.online && p.mode === "offline" && (music ? p.family === "ace_music" : ["breeze_tts", "index_tts2", "fish_drama3"].includes(p.family))
+      );
+      const [id, choose] = useState(""), [text, setText] = useState(""), [instruction, describe] = useState(""), [transcript, transcribe] = useState(""), [file, setFile] = useState(null), [design, setDesign] = useState(true), [lyrics, setLyrics] = useState(""), [instrumental, toggle] = useState(true), [seconds, duration] = useState(""), [emotion, setEmotion] = useState(""), [strength, setStrength] = useState(""), [options, setOptions] = useState({}), [spec, setSpec] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [items, list] = useState([]), [refresh, bump] = useState(0), [guard] = useState({ busy: false });
+      const current = eligible.find((p) => p.id === id) ?? (!id ? eligible[0] : void 0), family = current?.family, index = family === "index_tts2", breeze = family === "breeze_tts", useDesign = breeze && (current?.task === "vdes" || current?.task === "tts" && design);
+      const pending = items.some(active);
+      useEffect(() => {
+        if (!visible || !sessionId) return;
+        let live = true;
+        let timer;
+        async function poll() {
+          try {
+            const result = await post("/audio", {
+              action: "history",
+              sessionId,
+              kind: workload
+            });
+            if (live) {
+              list(result.items);
+              onStatus(result.status);
+              if (result.items.some(active)) timer = setTimeout(poll, 1800);
+            }
+          } catch (e) {
+            if (live) setError(String(e));
+          }
+        }
+        void poll();
+        return () => {
+          live = false;
+          clearTimeout(timer);
+        };
+      }, [visible, sessionId, workload, refresh, post]);
+      useEffect(() => {
+        if (!visible || !family) return;
+        let live = true;
+        void post("/audio", { action: "spec", family }).then((raw) => {
+          if (!live) return;
+          const { spec: spec2 } = raw;
+          const request = spec2.options.request?.filter(
+            (f) => ![
+              "lyrics",
+              "duration_sec",
+              "instruct",
+              "reference_text",
+              "emotion_text",
+              "emotion_alpha",
+              "use_emotion_text"
+            ].includes(f.name) && !/(path|file|lora|^stream_)/i.test(f.name)
+          ) ?? [];
+          setSpec({ ...spec2, options: { request } });
+        }).catch((e) => {
+          if (live) setError(String(e));
+        });
+        return () => {
+          live = false;
+        };
+      }, [visible, family, post]);
+      async function submit() {
+        if (guard.busy || !visible || !current || pending) return;
+        guard.busy = true;
+        setBusy(true);
+        setError("");
+        try {
+          const request = { ...options.request };
+          if (index && emotion.trim()) request.emotion_text = emotion;
+          if (index && strength !== "") request.emotion_alpha = Number(strength);
+          const payload = music ? {
+            lyrics: instrumental ? "" : lyrics,
+            duration: seconds === "" ? void 0 : Number(seconds)
+          } : useDesign ? { mode: "design", instruction } : {
+            mode: "reference",
+            wav: file ? await readWav(file) : "",
+            transcript: index ? "" : transcript
+          };
+          await post("/audio", {
+            action: "generate",
+            sessionId,
+            kind: workload,
+            profileId: current.id,
+            id: crypto.randomUUID(),
+            text,
+            options: request,
+            ...payload
+          });
+        } catch (e) {
+          setError(String(e));
+        } finally {
+          bump(refresh + 1);
+          guard.busy = false;
+          setBusy(false);
+        }
+      }
+      const field = (key, value, set, numeric = false, hint = "") => h(
+        "label",
+        { className: "image-studio-cell" },
+        t(key),
+        h(numeric ? "input" : "textarea", {
+          className: "image-studio-input",
+          type: numeric ? "number" : void 0,
+          step: "any",
+          rows: key === "audioScript" || key === "musicLyrics" ? 5 : 3,
+          value,
+          placeholder: hint,
+          onChange: (e) => set(e.currentTarget.value)
+        })
+      );
+      const missing = !current || !text.trim() || !sessionId || (music ? !instrumental && !lyrics.trim() : useDesign ? !instruction.trim() : !file || !index && !transcript.trim());
+      return h(
+        "div",
+        { className: "image-studio-row" },
+        h(
+          "div",
+          { className: "image-studio-card" },
+          h(
+            "label",
+            { className: "image-studio-cell" },
+            t("audioModel"),
+            h(
+              "select",
+              {
+                className: "image-studio-select",
+                value: current?.id ?? "",
+                onChange: (e) => {
+                  choose(e.currentTarget.value);
+                  setOptions({});
+                  setError("");
+                }
+              },
+              !current && h("option", { value: "" }, "—"),
+              ...eligible.map((p) => h("option", { key: p.id, value: p.id }, p.name))
+            )
+          ),
+          !current && h("small", null, t("audioNone")),
+          breeze && current?.task === "tts" && h(
+            "div",
+            { className: "image-studio-tabs" },
+            ...[false, true].map(
+              (v) => h(
+                "button",
+                {
+                  key: String(v),
+                  className: "image-studio-button",
+                  "aria-pressed": v === design,
+                  onClick: () => setDesign(v)
+                },
+                t(v ? "voiceDesign" : "voiceReference")
+              )
+            )
+          ),
+          field(music ? "musicStyle" : "audioScript", text, setText),
+          family === "fish_drama3" && h("small", null, t("dramaHelp")),
+          music && h(
+            "label",
+            { className: "image-studio-line" },
+            h("input", {
+              type: "checkbox",
+              checked: instrumental,
+              onChange: () => toggle(!instrumental)
+            }),
+            t("musicOnly")
+          ),
+          music && !instrumental && field("musicLyrics", lyrics, setLyrics),
+          music && field(
+            "musicSeconds",
+            seconds,
+            duration,
+            true,
+            String(current?.options.request?.duration_sec ?? 30)
+          ),
+          !music && useDesign && field("voicePrompt", instruction, describe),
+          !music && !useDesign && h(
+            "label",
+            { className: "image-studio-cell" },
+            t("voiceReference"),
+            h("input", {
+              type: "file",
+              style: { width: "100%" },
+              accept: ".wav,audio/wav",
+              onChange: (e) => {
+                const f = e.currentTarget.files?.[0];
+                setError("");
+                if (f && (f.size > 8388608 || f.size < 44)) {
+                  setFile(null);
+                  setError(t("wavError"));
+                  e.currentTarget.value = "";
+                  return;
+                }
+                setFile(f ?? null);
+              }
+            }),
+            h("small", null, file?.name ?? t("wavHelp"))
+          ),
+          !music && !useDesign && !index && field("referenceWords", transcript, transcribe),
+          index && field("emotionText", emotion, setEmotion),
+          index && field("emotionStrength", strength, setStrength, true, t("audioReset")),
+          spec && current && h(
+            "details",
+            { className: "image-studio-details" },
+            h("summary", null, t("audioOptions")),
+            h(Editor, {
+              key: current.id,
+              t,
+              compact: true,
+              initialSpec: spec,
+              initialPreset: options,
+              onEdit: setOptions
+            })
+          ),
+          error && h("p", { role: "alert" }, error),
+          h(
+            "button",
+            {
+              className: "image-studio-button",
+              "data-variant": "primary",
+              disabled: missing || busy || pending,
+              onClick: submit
+            },
+            t(busy || pending ? "audioPending" : music ? "generateMusic" : "generateSpeech")
+          )
+        ),
+        items.length > 0 && h("strong", null, t("audioHistory")),
+        ...items.map(
+          (r) => h(
+            "div",
+            { className: "image-studio-card", key: r.id },
+            h("strong", null, r.text),
+            h(
+              "small",
+              null,
+              `${r.name} · ${new Date(r.createdAt).toLocaleString()} · ${t({ running: "audioPending", queued: "audioQueued", failed: "audioFailed", succeeded: "audioDone" }[r.status])}`
+            ),
+            r.error && h("span", { role: "alert" }, r.error),
+            r.path && h("small", null, r.path),
+            r.status === "succeeded" && h(Player, { record: r, visible, t })
+          )
+        )
+      );
+    };
+  }
+
   // src/client/audio.ts
   var empty = {
     id: "",
@@ -346,7 +709,7 @@
   };
   var tasksByPage = { music: ["gen"], speech: ["tts", "clon", "vdes"] };
   var enAudio = {
-    audioUnavailable: "Manage local models here. Audio synthesis is not available yet.",
+    ...enCompose,
     audioShared: "Shared server",
     audioEmpty: "No profiles yet. Save and detect the server to add one.",
     audioDetectHint: "Save and detect to edit profiles.",
@@ -374,7 +737,7 @@
     audioBusy: "Working…"
   };
   var zhAudio = {
-    audioUnavailable: "当前可管理本地模型，音频合成尚未开放。",
+    ...zhCompose,
     audioShared: "共享服务",
     audioEmpty: "暂无档案。请先保存并探测服务，再添加档案。",
     audioDetectHint: "编辑档案前请先保存并探测。",
@@ -402,10 +765,11 @@
     audioBusy: "处理中…"
   };
   function createAudioPanel(React) {
-    const Preview = createPreview(React), { createElement: h, useState, useEffect } = React;
+    const Composer = createComposer(React), Preview = createPreview(React), { createElement: h, useState, useEffect } = React;
     return function AudioPanel({
       post,
       t,
+      sessionId,
       workload,
       visible
     }) {
@@ -442,16 +806,16 @@
       }, [visible]);
       useEffect(() => {
         if (!visible || busy || !status?.activeId) return;
-        let active = true;
+        let active2 = true;
         const timer = setInterval(() => {
           void post("/audio", { action: "status" }).then((x) => {
-            if (active) setStatus(x);
+            if (active2) setStatus(x);
           }).catch((e) => {
-            if (active) setError(String(e));
+            if (active2) setError(String(e));
           });
         }, 3e3);
         return () => {
-          active = false;
+          active2 = false;
           clearInterval(timer);
         };
       }, [visible, busy, post, status?.activeId]);
@@ -491,131 +855,140 @@
       return h(
         "div",
         { className: "image-studio-row" },
-        h("p", { className: "image-studio-notice" }, t("audioUnavailable")),
+        error && h("p", { role: "alert" }, error),
+        h(Composer, { sessionId, profiles, workload, t, visible, post, onStatus: setStatus }),
         h(
-          "div",
-          { className: "image-studio-card" },
-          h("strong", null, t("audioTitle"), " · ", t("audioShared")),
-          line(
-            button("audioRefresh", () => run("read")),
-            button("audioStop", () => run("stop"), !status?.activeId),
-            busy ? t("audioBusy") : null
-          ),
-          error && h("p", { role: "alert" }, error),
-          status && h(
-            "div",
-            null,
-            status.phase === "ready" ? t("audioReady") : status.phase === "stopped" ? t("audioStopped") : status.phase,
-            " ",
-            data?.profiles.find((x) => x.id === status.activeId)?.name
-          ),
-          status && status.logs.length > 0 && h(
-            "pre",
-            { style: { maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap" } },
-            status.logs.join("\n")
-          ),
-          data && h(
+          "details",
+          { className: "image-studio-details" },
+          h("summary", null, t("audioManage")),
+          h(
             "div",
             { className: "image-studio-row" },
-            h("small", { style: { overflowWrap: "anywhere" } }, t("audioHelp"), " ", data.dir),
-            field(
-              "audiocpp_server",
-              server,
-              (v) => {
-                setChanged(true);
-                setServer(v);
-              },
-              data.servers.map((s) => [s])
-            ),
-            field(t("audioIdle"), minutes, (v) => {
-              setChanged(true);
-              setMinutes(v);
-            }),
-            button(
-              "audioDetect",
-              () => run("configure", { server, minutes: Number(minutes) }),
-              !server || !minutes.trim()
-            ),
-            !cat && profiles.length > 0 && h("small", null, t("audioDetectHint"))
-          )
-        ),
-        data && profiles.length === 0 && h("p", { className: "image-studio-muted" }, t("audioEmpty")),
-        ...profiles.map(
-          (p) => h(
-            "div",
-            { className: "image-studio-card", key: p.id },
-            h("strong", null, p.name, p.online ? "" : ` · ${t("audioOffline")}`),
             h(
-              "small",
-              { style: { overflowWrap: "anywhere" } },
-              p.family,
-              " · ",
-              p.task,
-              " · ",
-              p.path
+              "div",
+              { className: "image-studio-card" },
+              h("strong", null, t("audioTitle"), " · ", t("audioShared")),
+              line(
+                button("audioRefresh", () => run("read")),
+                button("audioStop", () => run("stop"), !status?.activeId),
+                busy ? t("audioBusy") : null
+              ),
+              status && h(
+                "div",
+                null,
+                status.phase === "ready" ? t("audioReady") : status.phase === "stopped" ? t("audioStopped") : status.phase,
+                " ",
+                data?.profiles.find((x) => x.id === status.activeId)?.name
+              ),
+              status && status.logs.length > 0 && h(
+                "pre",
+                { style: { maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap" } },
+                status.logs.join("\n")
+              ),
+              data && h(
+                "div",
+                { className: "image-studio-row" },
+                h("small", { style: { overflowWrap: "anywhere" } }, t("audioHelp"), " ", data.dir),
+                field(
+                  "audiocpp_server",
+                  server,
+                  (v) => {
+                    setChanged(true);
+                    setServer(v);
+                  },
+                  data.servers.map((s) => [s])
+                ),
+                field(t("audioIdle"), minutes, (v) => {
+                  setChanged(true);
+                  setMinutes(v);
+                }),
+                button(
+                  "audioDetect",
+                  () => run("configure", { server, minutes: Number(minutes) }),
+                  !server || !minutes.trim()
+                ),
+                !cat && profiles.length > 0 && h("small", null, t("audioDetectHint"))
+              )
             ),
-            line(
-              button("audioStart", () => run("start", { id: p.id }), !p.online),
-              button(
-                "audioEdit",
-                () => {
-                  setDraft(p);
+            data && profiles.length === 0 && h("p", { className: "image-studio-muted" }, t("audioEmpty")),
+            ...profiles.map(
+              (p) => h(
+                "div",
+                { className: "image-studio-card", key: p.id },
+                h("strong", null, p.name, p.online ? "" : ` · ${t("audioOffline")}`),
+                h(
+                  "small",
+                  { style: { overflowWrap: "anywhere" } },
+                  p.family,
+                  " · ",
+                  p.task,
+                  " · ",
+                  p.path
+                ),
+                line(
+                  button("audioStart", () => run("start", { id: p.id }), !p.online),
+                  button(
+                    "audioEdit",
+                    () => {
+                      setDraft(p);
+                      setSpec(null);
+                    },
+                    !cat
+                  ),
+                  button("audioRemove", () => run("remove", { id: p.id }))
+                )
+              )
+            ),
+            cat && h(
+              "div",
+              { className: "image-studio-row" },
+              button("audioNew", () => {
+                setDraft(empty);
+                setSpec(null);
+              }),
+              field(t("audioName"), draft.name, (name) => setDraft({ ...draft, name })),
+              field(t("audioPath"), draft.path, (path) => setDraft({ ...draft, path })),
+              h("small", { style: { overflowWrap: "anywhere" } }, data?.roots.join(" · ")),
+              field(
+                t("audioDevice"),
+                draft.device,
+                (device) => setDraft({ ...draft, device }),
+                cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`])
+              ),
+              field(
+                t("audioFamily"),
+                draft.family,
+                (family) => {
+                  setDraft({ ...draft, family, task: "", options: {} });
                   setSpec(null);
                 },
-                !cat
+                Object.keys(cat.loaders).filter((f) => Object.keys(cat.loaders[f] ?? {}).some(accepts)).sort().map((s) => [s])
               ),
-              button("audioRemove", () => run("remove", { id: p.id }))
+              field(
+                t("audioTask"),
+                draft.task,
+                (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? "" }),
+                Object.keys(tasks).filter(accepts).map((s) => [s])
+              ),
+              field(
+                t("audioMode"),
+                draft.mode,
+                (mode) => setDraft({ ...draft, mode }),
+                modes.map((s) => [s])
+              ),
+              button("audioLoad", () => run("spec", { family: draft.family }), !draft.family),
+              spec ? h(Preview, {
+                t,
+                initialSpec: spec,
+                initialPreset: draft.options,
+                onEdit: (options) => setDraft({ ...draft, options })
+              }) : null,
+              button(
+                "audioSave",
+                () => run("save", { profile: draft }),
+                !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode)
+              )
             )
-          )
-        ),
-        cat && h(
-          "div",
-          { className: "image-studio-row" },
-          button("audioNew", () => {
-            setDraft(empty);
-            setSpec(null);
-          }),
-          field(t("audioName"), draft.name, (name) => setDraft({ ...draft, name })),
-          field(t("audioPath"), draft.path, (path) => setDraft({ ...draft, path })),
-          h("small", { style: { overflowWrap: "anywhere" } }, data?.roots.join(" · ")),
-          field(
-            t("audioDevice"),
-            draft.device,
-            (device) => setDraft({ ...draft, device }),
-            cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`])
-          ),
-          field(
-            t("audioFamily"),
-            draft.family,
-            (family) => {
-              setDraft({ ...draft, family, task: "", options: {} });
-              setSpec(null);
-            },
-            Object.keys(cat.loaders).filter((f) => Object.keys(cat.loaders[f] ?? {}).some(accepts)).sort().map((s) => [s])
-          ),
-          field(
-            t("audioTask"),
-            draft.task,
-            (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? "" }),
-            Object.keys(tasks).filter(accepts).map((s) => [s])
-          ),
-          field(
-            t("audioMode"),
-            draft.mode,
-            (mode) => setDraft({ ...draft, mode }),
-            modes.map((s) => [s])
-          ),
-          button("audioLoad", () => run("spec", { family: draft.family }), !draft.family),
-          spec ? h(Preview, {
-            t,
-            initialSpec: spec,
-            initialPreset: draft.options,
-            onEdit: (options) => setDraft({ ...draft, options })
-          }) : null,
-          button(
-            "audioSave",
-            () => run("save", { profile: draft }),
-            !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode)
           )
         )
       );
@@ -1485,9 +1858,9 @@
             if (preferred === null || !catalog.data.models.some((model) => model.id === preferred)) return;
             setForm((previous) => previous.model === "" ? { ...previous, model: preferred } : previous);
           }, [catalog.data, state.status]);
-          const active = state.tasks.some((task) => isActive(task.status));
+          const active2 = state.tasks.some((task) => isActive(task.status));
           useEffect(() => {
-            if (!active || !imageVisible) return void 0;
+            if (!active2 || !imageVisible) return void 0;
             const timer = setInterval(() => {
               if (pollBusy.current) return;
               pollBusy.current = true;
@@ -1498,7 +1871,7 @@
             return () => {
               clearInterval(timer);
             };
-          }, [active, poll, imageVisible]);
+          }, [active2, poll, imageVisible]);
           const update2 = (name) => (event) => setForm((previous) => ({ ...previous, [name]: event.target.value }));
           const missing = !keyConfigured ? [t("keyMissing"), () => {
             setConnectionOpen(true);
@@ -1584,7 +1957,7 @@
               }, name !== "image" ? h(
                 React.Fragment,
                 null,
-                h(AudioPanel, { t, post, workload: name, visible: visible && workload === name }),
+                h(AudioPanel, { t, post, key: sessionId, sessionId, workload: name, visible: visible && workload === name }),
                 h("details", { className: "image-studio-details" }, h("summary", null, t("advancedTools")), h(Preview, { t }))
               ) : h(
                 React.Fragment,

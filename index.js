@@ -655,6 +655,13 @@ function createStudio(ctx, config) {
     list,
     forget,
     readImage,
+    async audioOutput(sessionId, saving) {
+      const result = await resolveOutputDir(sessionId, 'audio-studio', undefined, saving)
+      if (!result.outsideWorkspace) return result.dir
+      const dir = path.join(stateDir, 'audio', 'results')
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      return dir
+    },
     /** Count one registered browser route, or remember why one could not be registered. */
     recordRoute(error) {
       if (error === undefined) routes.registered += 1
@@ -1154,7 +1161,7 @@ function registerSkill(ctx, config) {
 export function apply(ctx, config) {
   const settings = config ?? {}
   const studio = createStudio(ctx, settings)
-  const audio = createAudio(path.join(path.resolve(text(settings.stateDir, path.join(process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'), 'image-studio'))), 'audio'))
+  const audio = createAudio(path.join(studio.stateDir, 'audio'), undefined, undefined, studio.audioOutput)
   ctx.effect(() => () => audio.dispose(), 'multimedia-station: audio runtime')
 
   try {
