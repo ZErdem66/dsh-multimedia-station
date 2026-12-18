@@ -154,21 +154,72 @@ test('trusted profiles persist, retain offline entries and reject invalid paths 
     ).status,
   ).toBe(403)
 })
-test('closed audio panel makes no requests and opens on demand', async () => {
-  let toggle: unknown
-  const post = vi.fn(async () => ({ servers: [], profiles: [] }))
+test('only the visible workload reads profiles, filters its tasks and polls the shared server', async () => {
+  vi.useFakeTimers()
+  const post = vi.fn(async (_path: string, body: unknown) =>
+    body && (body as { action: string }).action === 'status' ? status : data,
+  )
+  const status = { phase: 'ready', activeId: 'another', logs: [] }
+  const data = {
+    servers: [],
+    roots: [],
+    minutes: 10,
+    status,
+    profiles: ['tts', 'gen', 'clon', 'vdes', 'asr'].map((task) => ({
+      task,
+      id: task,
+      name: `profile:${task}`,
+      online: true,
+    })),
+  }
+  const states: unknown[] = []
+  let cursor = 0
+  const text: string[] = []
+  const effects: Array<() => undefined | (() => void)> = []
   const panel = createAudioPanel({
-    createElement: (tag, props) => {
-      if (tag === 'details') toggle = props?.onToggle
+    createElement: (_tag, _props, ...children) => {
+      for (const c of children) if (typeof c === 'string' && c.startsWith('profile:')) text.push(c)
     },
-    useState: <T>(initial: T) => [initial, () => {}],
-    useEffect: () => {},
+    useState: <T>(initial: T) => {
+      const i = cursor++
+      if (!(i in states)) states[i] = initial
+      return [
+        states[i] as T,
+        (v: T) => {
+          states[i] = v
+        },
+      ]
+    },
+    useEffect: (cb) => {
+      effects.push(cb)
+    },
   })
-  panel({ t: (k) => zhAudio[k as keyof typeof zhAudio], post })
+  const render = (workload: 'music' | 'speech', visible: boolean) => {
+    cursor = 0
+    text.length = 0
+    effects.length = 0
+    panel({ workload, visible, t: (k) => zhAudio[k as keyof typeof zhAudio], post })
+  }
+  render('music', false)
+  for (const effect of effects) effect()
   expect(post).not.toHaveBeenCalled()
-  expect(toggle).toBeTypeOf('function')
-  ;(toggle as (event: unknown) => void)({ currentTarget: { open: true } })
-  expect(post).toHaveBeenCalledWith('/audio', { action: 'read' })
+  render('music', true)
+  effects[0]?.()
+  await vi.advanceTimersByTimeAsync(0)
+  render('music', true)
+  expect(text).toEqual(['profile:gen'])
+  const stop = effects[1]?.()
+  await vi.advanceTimersByTimeAsync(3000)
+  stop?.()
+  render('speech', true)
+  expect(text).toEqual(['profile:tts', 'profile:clon', 'profile:vdes'])
+  render('speech', false)
+  for (const effect of effects) effect()
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(post.mock.calls).toEqual([
+    ['/audio', { action: 'read' }],
+    ['/audio', { action: 'status' }],
+  ])
 })
 
 function deferred() {

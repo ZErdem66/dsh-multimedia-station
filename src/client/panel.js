@@ -14,8 +14,10 @@ window.__ModuleLoader__.load({
     const TAB_ID = 'dsh-multimedia-station'
     const TAB_KIND = 'image-studio'
     const API = '/api/image-studio'
+    const workloads = ['image', 'music', 'speech']
     const POLL_MS = 5000
     const en = {
+      workload: 'Task', tab_image: 'Image', tab_music: 'Music', tab_speech: 'Speech', advancedTools: 'Advanced tools',
       ...enPreview, ...enAudio,
       list: 'List', gallery: 'Gallery', upload: 'Upload', pick: 'Choose from results', clear: 'Clear', download: 'Download',
       badFile: 'Choose a valid PNG, JPEG, WebP or GIF up to 16 MiB.', local: 'Local image · uploaded on submission',
@@ -117,6 +119,7 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
+      workload: '任务类型', tab_image: '图像', tab_music: '音乐', tab_speech: '语音', advancedTools: '高级工具',
       ...zhPreview, ...zhAudio,
       list: '列表', gallery: '画廊', upload: '上传图片', pick: '从生成记录选择', clear: '清除', download: '下载',
       badFile: '请选择 16 MiB 以内的 PNG、JPEG、WebP 或 GIF 图片。', local: '本地图片 · 提交时上传',
@@ -289,7 +292,11 @@ window.__ModuleLoader__.load({
 .image-studio-root .image-studio-button[data-variant=primary]:enabled:hover { opacity: .88; }
 .image-studio-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--base); border: 1px solid var(--edge); }
 .image-studio-tabs .image-studio-button { flex: 1; border: 1px solid transparent; background: transparent; min-height: 34px; padding: 6px; color: var(--soft); border-radius: 8px; }
-.image-studio-tabs .image-studio-button[aria-pressed=true] { color: var(--ink); border-color: var(--edge); background: var(--wash); font-weight: 650; }
+.image-studio-root [role=tabpanel][hidden] { display: none; }
+.image-studio-root [role=tabpanel]:not([hidden]) { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.image-studio-root [role=tablist] { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+.image-studio-root [role=tablist] [role=tab] { padding: 6px 2px; min-height: 34px; }
+.image-studio-tabs [role=tab][aria-selected=true], .image-studio-tabs .image-studio-button[aria-pressed=true] { color: var(--ink); border-color: var(--edge); background: var(--wash); font-weight: 650; }
 .image-studio-details > summary { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; cursor: pointer; list-style: none; font-size: 13px; font-weight: 550; padding: 13px 0; }
 .image-studio-details > summary::-webkit-details-marker { display: none; }
 .image-studio-details > summary::after { content: ''; width: 7px; height: 7px; margin: 0 4px 3px auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
@@ -516,6 +523,7 @@ window.__ModuleLoader__.load({
         const promptRef = useRef(null)
         const referenceRef = useRef(null)
 
+        const [workload, select] = useState(workloads[0])
         let visible = true
         try {
           visible = typeof props.useTabInfo === 'function' ? props.useTabInfo().tab.visible : true
@@ -523,6 +531,7 @@ window.__ModuleLoader__.load({
           visible = false
         }
 
+        const imageVisible = visible && workload === 'image'
         const request = useCallback(async (path, options) => {
           let response
           try {
@@ -738,7 +747,7 @@ window.__ModuleLoader__.load({
           }
         }, [config, ctx, keyDraft, load, post, t])
 
-        useEffect(() => { void load() }, [load])
+        useEffect(() => { if (imageVisible) void load() }, [load, imageVisible])
 
         useEffect(() => {
           if (state.status === null || configInitialized.current) return
@@ -752,8 +761,8 @@ window.__ModuleLoader__.load({
         const models = catalog.data ? catalog.data.models : []
 
         useEffect(() => {
-          if (keyConfigured && catalog.data === null && !catalog.loading && catalog.error === null) void refreshModels()
-        }, [catalog, keyConfigured, refreshModels])
+          if (imageVisible && keyConfigured && catalog.data === null && !catalog.loading && catalog.error === null) void refreshModels()
+        }, [catalog, keyConfigured, refreshModels, imageVisible])
 
         // Only a model the user configured is preselected, once per catalog load;
         // the first listed model never is.
@@ -767,14 +776,14 @@ window.__ModuleLoader__.load({
 
         const active = state.tasks.some(task => isActive(task.status))
         useEffect(() => {
-          if (!active || !visible) return undefined
+          if (!active || !imageVisible) return undefined
           const timer = setInterval(() => {
             if (pollBusy.current) return
             pollBusy.current = true
             void poll().finally(() => { pollBusy.current = false })
           }, POLL_MS)
           return () => { clearInterval(timer) }
-        }, [active, poll, visible])
+        }, [active, poll, imageVisible])
 
         const update = name => event => setForm(previous => ({ ...previous, [name]: event.target.value }))
         const missing = !keyConfigured ? [t('keyMissing'), () => { setConnectionOpen(true); requestAnimationFrame(() => keyRef.current?.focus()) }]
@@ -815,16 +824,35 @@ window.__ModuleLoader__.load({
           h('div', { className: 'image-studio-page' },
           h('header', { className: 'image-studio-header' },
             h('h2', { className: 'image-studio-title' }, h('span', { className: 'image-studio-mark' }, icon('image', 21)), t('title')),
-            state.status ? h('span', { className: 'image-studio-chip', 'data-tone': keyConfigured ? 'ok' : 'warn' }, keyConfigured ? t('keyConfigured') : t('keyMissing')) : null,
+            workload === 'image' && state.status ? h('span', { className: 'image-studio-chip', 'data-tone': keyConfigured ? 'ok' : 'warn' }, keyConfigured ? t('keyConfigured') : t('keyMissing')) : null,
+          ),
+          h('div', {className: 'image-studio-tabs', role: 'tablist', 'aria-label': t('workload')},
+            ...workloads.map((name, index) => h('button', {
+              key: name, id: `${id}-tab-${name}`, type: 'button', role: 'tab', className: 'image-studio-button',
+              'aria-selected': workload === name, tabIndex: workload === name ? 0 : -1,
+              'aria-controls': `${id}-panel-${name}`, onClick: () => select(name),
+              onKeyDown: event => {
+                const count = workloads.length
+                const next = {ArrowRight: (index+1)%count, ArrowLeft: (index+count-1)%count, Home: 0, End: count-1}[event.key]
+                if (!Number.isInteger(next)) return
+                event.preventDefault()
+                select(workloads[next])
+                event.currentTarget.parentElement.children[next].focus()
+              },
+            }, t(`tab_${name}`)))),
+          ...workloads.map(name => h('section', {
+            key: name, role: 'tabpanel', id: `${id}-panel-${name}`, hidden: workload !== name,
+            'aria-labelledby': `${id}-tab-${name}`,
+          }, name !== 'image' ? h(React.Fragment, null,
+            h(AudioPanel, {t, post, workload: name, visible: visible && workload === name}),
+            h('details', {className: 'image-studio-details'}, h('summary', null, t('advancedTools')), h(Preview, {t})),
+          ) : h(React.Fragment, null,
             state.status && state.status.routes && state.status.routes.registered === 0
               ? h('p', { className: 'image-studio-notice', 'data-tone': 'error' }, t('backendMissing'))
               : null,
             state.error ? h('p', { className: 'image-studio-notice', 'data-tone': 'error', role: 'alert' },
               t('loadFailed', { message: state.error }), ' ',
-              h('button', { type: 'button', className: 'image-studio-button', onClick: () => { void load() } }, t('retry'))) : null),
-
-          h(AudioPanel, {t,post}),
-          h(Preview, {t}),
+              h('button', { type: 'button', className: 'image-studio-button', onClick: () => { void load() } }, t('retry'))) : null,
           h('details', {
             className: 'image-studio-details image-studio-connection', open: connectionOpen,
             onToggle: event => setConnectionOpen(event.currentTarget.open),
@@ -1024,7 +1052,7 @@ window.__ModuleLoader__.load({
                 gallery && failure,
                 running ? h('p', { className: 'image-studio-muted' }, t('forgetBlocked')) : null)
               return gallery ? details() : h(HistoryRow, { key: task.taskId, task, t, chooseReference, reuse, poll, forget, failure }, details)
-            })))))
+            }))))))))
       }
     }
 

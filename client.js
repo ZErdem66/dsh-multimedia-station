@@ -344,7 +344,12 @@
     device: "",
     options: {}
   };
+  var tasksByPage = { music: ["gen"], speech: ["tts", "clon", "vdes"] };
   var enAudio = {
+    audioUnavailable: "Manage local models here. Audio synthesis is not available yet.",
+    audioShared: "Shared server",
+    audioEmpty: "No profiles yet. Save and detect the server to add one.",
+    audioDetectHint: "Save and detect to edit profiles.",
     audioTitle: "Local audio · audio.cpp",
     audioRefresh: "Refresh",
     audioDetect: "Save and detect",
@@ -369,6 +374,10 @@
     audioBusy: "Working…"
   };
   var zhAudio = {
+    audioUnavailable: "当前可管理本地模型，音频合成尚未开放。",
+    audioShared: "共享服务",
+    audioEmpty: "暂无档案。请先保存并探测服务，再添加档案。",
+    audioDetectHint: "编辑档案前请先保存并探测。",
     audioTitle: "本地音频 · audio.cpp",
     audioRefresh: "刷新",
     audioDetect: "保存并探测",
@@ -396,9 +405,11 @@
     const Preview = createPreview(React), { createElement: h, useState, useEffect } = React;
     return function AudioPanel({
       post,
-      t
+      t,
+      workload,
+      visible
     }) {
-      const [data, setData] = useState(null), [status, setStatus] = useState(null), [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [server, setServer] = useState(""), [minutes, setMinutes] = useState("10"), [draft, setDraft] = useState(empty), [spec, setSpec] = useState(null);
+      const [data, setData] = useState(null), [status, setStatus] = useState(null), [changed, setChanged] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [server, setServer] = useState(""), [minutes, setMinutes] = useState("10"), [draft, setDraft] = useState(empty), [spec, setSpec] = useState(null);
       async function run(action, extra = {}) {
         setBusy(true);
         setError("");
@@ -410,8 +421,11 @@
           }
           setData(result);
           setStatus(result.status);
-          setServer(result.server || result.servers[0] || "");
-          setMinutes(String(result.minutes));
+          if (!changed || action === "configure") {
+            setServer(result.server || result.servers[0] || "");
+            setMinutes(String(result.minutes));
+            setChanged(false);
+          }
           if (["configure", "save", "remove"].includes(action)) {
             setDraft(empty);
             setSpec(null);
@@ -423,7 +437,11 @@
         }
       }
       useEffect(() => {
-        if (!open || busy) return;
+        if (visible) void run("read");
+        return void 0;
+      }, [visible]);
+      useEffect(() => {
+        if (!visible || busy || !status?.activeId) return;
         let active = true;
         const timer = setInterval(() => {
           void post("/audio", { action: "status" }).then((x) => {
@@ -436,7 +454,7 @@
           active = false;
           clearInterval(timer);
         };
-      }, [open, busy, post]);
+      }, [visible, busy, post, status?.activeId]);
       const button = (key, click, disabled = false) => h(
         "button",
         {
@@ -466,22 +484,18 @@
           ) : h("input", props)
         );
       };
+      const accepts = (task) => tasksByPage[workload].includes(task);
+      const profiles = data?.profiles.filter((p) => accepts(p.task)) ?? [];
       const cat = data?.catalog, tasks = cat?.loaders[draft.family] ?? {}, modes = tasks[draft.task] ?? [];
       const line = (...items) => h("div", { className: "image-studio-line" }, ...items);
       return h(
-        "details",
-        {
-          className: "image-studio-details image-studio-connection",
-          onToggle: (e) => {
-            const value = e.currentTarget.open;
-            setOpen(value);
-            if (value && !data) void run("read");
-          }
-        },
-        h("summary", null, t("audioTitle")),
+        "div",
+        { className: "image-studio-row" },
+        h("p", { className: "image-studio-notice" }, t("audioUnavailable")),
         h(
           "div",
-          { className: "image-studio-row" },
+          { className: "image-studio-card" },
+          h("strong", null, t("audioTitle"), " · ", t("audioShared")),
           line(
             button("audioRefresh", () => run("read")),
             button("audioStop", () => run("stop"), !status?.activeId),
@@ -507,93 +521,101 @@
             field(
               "audiocpp_server",
               server,
-              setServer,
+              (v) => {
+                setChanged(true);
+                setServer(v);
+              },
               data.servers.map((s) => [s])
             ),
-            field(t("audioIdle"), minutes, setMinutes),
+            field(t("audioIdle"), minutes, (v) => {
+              setChanged(true);
+              setMinutes(v);
+            }),
             button(
               "audioDetect",
               () => run("configure", { server, minutes: Number(minutes) }),
               !server || !minutes.trim()
             ),
-            ...data.profiles.map(
-              (p) => h(
-                "div",
-                { className: "image-studio-card", key: p.id },
-                h("strong", null, p.name, p.online ? "" : ` · ${t("audioOffline")}`),
-                h(
-                  "small",
-                  { style: { overflowWrap: "anywhere" } },
-                  p.family,
-                  " · ",
-                  p.task,
-                  " · ",
-                  p.path
-                ),
-                line(
-                  button("audioStart", () => run("start", { id: p.id }), !p.online),
-                  button(
-                    "audioEdit",
-                    () => {
-                      setDraft(p);
-                      setSpec(null);
-                    },
-                    !cat
-                  ),
-                  button("audioRemove", () => run("remove", { id: p.id }))
-                )
-              )
+            !cat && profiles.length > 0 && h("small", null, t("audioDetectHint"))
+          )
+        ),
+        data && profiles.length === 0 && h("p", { className: "image-studio-muted" }, t("audioEmpty")),
+        ...profiles.map(
+          (p) => h(
+            "div",
+            { className: "image-studio-card", key: p.id },
+            h("strong", null, p.name, p.online ? "" : ` · ${t("audioOffline")}`),
+            h(
+              "small",
+              { style: { overflowWrap: "anywhere" } },
+              p.family,
+              " · ",
+              p.task,
+              " · ",
+              p.path
             ),
-            cat && h(
-              "div",
-              { className: "image-studio-row" },
-              button("audioNew", () => {
-                setDraft(empty);
-                setSpec(null);
-              }),
-              field(t("audioName"), draft.name, (name) => setDraft({ ...draft, name })),
-              field(t("audioPath"), draft.path, (path) => setDraft({ ...draft, path })),
-              h("small", { style: { overflowWrap: "anywhere" } }, data.roots.join(" · ")),
-              field(
-                t("audioDevice"),
-                draft.device,
-                (device) => setDraft({ ...draft, device }),
-                cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`])
-              ),
-              field(
-                t("audioFamily"),
-                draft.family,
-                (family) => {
-                  setDraft({ ...draft, family, task: "", options: {} });
+            line(
+              button("audioStart", () => run("start", { id: p.id }), !p.online),
+              button(
+                "audioEdit",
+                () => {
+                  setDraft(p);
                   setSpec(null);
                 },
-                Object.keys(cat.loaders).sort().map((s) => [s])
+                !cat
               ),
-              field(
-                t("audioTask"),
-                draft.task,
-                (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? "" }),
-                Object.keys(tasks).map((s) => [s])
-              ),
-              field(
-                t("audioMode"),
-                draft.mode,
-                (mode) => setDraft({ ...draft, mode }),
-                modes.map((s) => [s])
-              ),
-              button("audioLoad", () => run("spec", { family: draft.family }), !draft.family),
-              spec ? h(Preview, {
-                t,
-                initialSpec: spec,
-                initialPreset: draft.options,
-                onEdit: (options) => setDraft({ ...draft, options })
-              }) : null,
-              button(
-                "audioSave",
-                () => run("save", { profile: draft }),
-                !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode)
-              )
+              button("audioRemove", () => run("remove", { id: p.id }))
             )
+          )
+        ),
+        cat && h(
+          "div",
+          { className: "image-studio-row" },
+          button("audioNew", () => {
+            setDraft(empty);
+            setSpec(null);
+          }),
+          field(t("audioName"), draft.name, (name) => setDraft({ ...draft, name })),
+          field(t("audioPath"), draft.path, (path) => setDraft({ ...draft, path })),
+          h("small", { style: { overflowWrap: "anywhere" } }, data?.roots.join(" · ")),
+          field(
+            t("audioDevice"),
+            draft.device,
+            (device) => setDraft({ ...draft, device }),
+            cat.devices.map((d) => [d.id, `${d.backend} ${d.index} · ${d.description}`])
+          ),
+          field(
+            t("audioFamily"),
+            draft.family,
+            (family) => {
+              setDraft({ ...draft, family, task: "", options: {} });
+              setSpec(null);
+            },
+            Object.keys(cat.loaders).filter((f) => Object.keys(cat.loaders[f] ?? {}).some(accepts)).sort().map((s) => [s])
+          ),
+          field(
+            t("audioTask"),
+            draft.task,
+            (task) => setDraft({ ...draft, task, mode: tasks[task]?.[0] ?? "" }),
+            Object.keys(tasks).filter(accepts).map((s) => [s])
+          ),
+          field(
+            t("audioMode"),
+            draft.mode,
+            (mode) => setDraft({ ...draft, mode }),
+            modes.map((s) => [s])
+          ),
+          button("audioLoad", () => run("spec", { family: draft.family }), !draft.family),
+          spec ? h(Preview, {
+            t,
+            initialSpec: spec,
+            initialPreset: draft.options,
+            onEdit: (options) => setDraft({ ...draft, options })
+          }) : null,
+          button(
+            "audioSave",
+            () => run("save", { profile: draft }),
+            !draft.name.trim() || !draft.path || !draft.device || !modes.includes(draft.mode)
           )
         )
       );
@@ -645,8 +667,14 @@
       const TAB_ID = "dsh-multimedia-station";
       const TAB_KIND = "image-studio";
       const API = "/api/image-studio";
+      const workloads = ["image", "music", "speech"];
       const POLL_MS = 5e3;
       const en = {
+        workload: "Task",
+        tab_image: "Image",
+        tab_music: "Music",
+        tab_speech: "Speech",
+        advancedTools: "Advanced tools",
         ...enPreview,
         ...enAudio,
         list: "List",
@@ -769,6 +797,11 @@
         imageAlt: "Result image {index}"
       };
       const zh = {
+        workload: "任务类型",
+        tab_image: "图像",
+        tab_music: "音乐",
+        tab_speech: "语音",
+        advancedTools: "高级工具",
         ...zhPreview,
         ...zhAudio,
         list: "列表",
@@ -961,7 +994,11 @@
 .image-studio-root .image-studio-button[data-variant=primary]:enabled:hover { opacity: .88; }
 .image-studio-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--base); border: 1px solid var(--edge); }
 .image-studio-tabs .image-studio-button { flex: 1; border: 1px solid transparent; background: transparent; min-height: 34px; padding: 6px; color: var(--soft); border-radius: 8px; }
-.image-studio-tabs .image-studio-button[aria-pressed=true] { color: var(--ink); border-color: var(--edge); background: var(--wash); font-weight: 650; }
+.image-studio-root [role=tabpanel][hidden] { display: none; }
+.image-studio-root [role=tabpanel]:not([hidden]) { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.image-studio-root [role=tablist] { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+.image-studio-root [role=tablist] [role=tab] { padding: 6px 2px; min-height: 34px; }
+.image-studio-tabs [role=tab][aria-selected=true], .image-studio-tabs .image-studio-button[aria-pressed=true] { color: var(--ink); border-color: var(--edge); background: var(--wash); font-weight: 650; }
 .image-studio-details > summary { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; cursor: pointer; list-style: none; font-size: 13px; font-weight: 550; padding: 13px 0; }
 .image-studio-details > summary::-webkit-details-marker { display: none; }
 .image-studio-details > summary::after { content: ''; width: 7px; height: 7px; margin: 0 4px 3px auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
@@ -1217,12 +1254,14 @@
           const preselected = useRef(null);
           const promptRef = useRef(null);
           const referenceRef = useRef(null);
+          const [workload, select] = useState(workloads[0]);
           let visible = true;
           try {
             visible = typeof props.useTabInfo === "function" ? props.useTabInfo().tab.visible : true;
           } catch {
             visible = false;
           }
+          const imageVisible = visible && workload === "image";
           const request = useCallback(async (path, options) => {
             let response;
             try {
@@ -1425,8 +1464,8 @@
             }
           }, [config, ctx, keyDraft, load, post, t]);
           useEffect(() => {
-            void load();
-          }, [load]);
+            if (imageVisible) void load();
+          }, [load, imageVisible]);
           useEffect(() => {
             if (state.status === null || configInitialized.current) return;
             configInitialized.current = true;
@@ -1437,8 +1476,8 @@
           const keyConfigured = Boolean(key && key.configured);
           const models = catalog.data ? catalog.data.models : [];
           useEffect(() => {
-            if (keyConfigured && catalog.data === null && !catalog.loading && catalog.error === null) void refreshModels();
-          }, [catalog, keyConfigured, refreshModels]);
+            if (imageVisible && keyConfigured && catalog.data === null && !catalog.loading && catalog.error === null) void refreshModels();
+          }, [catalog, keyConfigured, refreshModels, imageVisible]);
           useEffect(() => {
             if (catalog.data === null || preselected.current === catalog.data) return;
             preselected.current = catalog.data;
@@ -1448,7 +1487,7 @@
           }, [catalog.data, state.status]);
           const active = state.tasks.some((task) => isActive(task.status));
           useEffect(() => {
-            if (!active || !visible) return void 0;
+            if (!active || !imageVisible) return void 0;
             const timer = setInterval(() => {
               if (pollBusy.current) return;
               pollBusy.current = true;
@@ -1459,7 +1498,7 @@
             return () => {
               clearInterval(timer);
             };
-          }, [active, poll, visible]);
+          }, [active, poll, imageVisible]);
           const update2 = (name) => (event) => setForm((previous) => ({ ...previous, [name]: event.target.value }));
           const missing = !keyConfigured ? [t("keyMissing"), () => {
             setConnectionOpen(true);
@@ -1511,7 +1550,45 @@
                 "header",
                 { className: "image-studio-header" },
                 h("h2", { className: "image-studio-title" }, h("span", { className: "image-studio-mark" }, icon("image", 21)), t("title")),
-                state.status ? h("span", { className: "image-studio-chip", "data-tone": keyConfigured ? "ok" : "warn" }, keyConfigured ? t("keyConfigured") : t("keyMissing")) : null,
+                workload === "image" && state.status ? h("span", { className: "image-studio-chip", "data-tone": keyConfigured ? "ok" : "warn" }, keyConfigured ? t("keyConfigured") : t("keyMissing")) : null
+              ),
+              h(
+                "div",
+                { className: "image-studio-tabs", role: "tablist", "aria-label": t("workload") },
+                ...workloads.map((name, index) => h("button", {
+                  key: name,
+                  id: `${id}-tab-${name}`,
+                  type: "button",
+                  role: "tab",
+                  className: "image-studio-button",
+                  "aria-selected": workload === name,
+                  tabIndex: workload === name ? 0 : -1,
+                  "aria-controls": `${id}-panel-${name}`,
+                  onClick: () => select(name),
+                  onKeyDown: (event) => {
+                    const count = workloads.length;
+                    const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[event.key];
+                    if (!Number.isInteger(next)) return;
+                    event.preventDefault();
+                    select(workloads[next]);
+                    event.currentTarget.parentElement.children[next].focus();
+                  }
+                }, t(`tab_${name}`)))
+              ),
+              ...workloads.map((name) => h("section", {
+                key: name,
+                role: "tabpanel",
+                id: `${id}-panel-${name}`,
+                hidden: workload !== name,
+                "aria-labelledby": `${id}-tab-${name}`
+              }, name !== "image" ? h(
+                React.Fragment,
+                null,
+                h(AudioPanel, { t, post, workload: name, visible: visible && workload === name }),
+                h("details", { className: "image-studio-details" }, h("summary", null, t("advancedTools")), h(Preview, { t }))
+              ) : h(
+                React.Fragment,
+                null,
                 state.status && state.status.routes && state.status.routes.registered === 0 ? h("p", { className: "image-studio-notice", "data-tone": "error" }, t("backendMissing")) : null,
                 state.error ? h(
                   "p",
@@ -1521,430 +1598,428 @@
                   h("button", { type: "button", className: "image-studio-button", onClick: () => {
                     void load();
                   } }, t("retry"))
-                ) : null
-              ),
-              h(AudioPanel, { t, post }),
-              h(Preview, { t }),
-              h(
-                "details",
-                {
-                  className: "image-studio-details image-studio-connection",
-                  open: connectionOpen,
-                  onToggle: (event) => setConnectionOpen(event.currentTarget.open)
-                },
+                ) : null,
                 h(
-                  "summary",
-                  null,
-                  icon("settings"),
-                  t("connection"),
-                  h("span", { className: "image-studio-label" }, state.status?.profile?.name ?? "—"),
-                  h("span", { className: "image-studio-muted" }, state.status?.apiBase)
+                  "details",
+                  {
+                    className: "image-studio-details image-studio-connection",
+                    open: connectionOpen,
+                    onToggle: (event) => setConnectionOpen(event.currentTarget.open)
+                  },
+                  h(
+                    "summary",
+                    null,
+                    icon("settings"),
+                    t("connection"),
+                    h("span", { className: "image-studio-label" }, state.status?.profile?.name ?? "—"),
+                    h("span", { className: "image-studio-muted" }, state.status?.apiBase)
+                  ),
+                  h(
+                    "div",
+                    { className: "image-studio-config" },
+                    h(
+                      "div",
+                      { className: "image-studio-row image-studio-wide" },
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-profile` }, t("profiles")),
+                      h(
+                        "div",
+                        { className: "image-studio-line" },
+                        h("select", {
+                          id: `${id}-profile`,
+                          className: "image-studio-select",
+                          value: config.id,
+                          disabled: config.busy,
+                          onChange: (event) => {
+                            void switchProfile(event.target.value);
+                          }
+                        }, ...(state.status?.profiles ?? []).map((profile) => h("option", { key: profile.id, value: profile.id }, profile.name))),
+                        h("button", {
+                          type: "button",
+                          className: "image-studio-button",
+                          disabled: config.busy,
+                          onClick: () => {
+                            void createProfile();
+                          }
+                        }, t("newProfile")),
+                        h("button", {
+                          type: "button",
+                          className: "image-studio-button",
+                          disabled: config.busy || !state.status || (state.status.profiles?.length ?? 0) <= 1,
+                          onClick: () => {
+                            void deleteProfile();
+                          }
+                        }, t("deleteProfile"))
+                      )
+                    ),
+                    field(
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-profile-name` }, t("profileName")),
+                      h("input", {
+                        id: `${id}-profile-name`,
+                        className: "image-studio-input",
+                        value: config.name,
+                        placeholder: t("profileNamePlaceholder"),
+                        onChange: (event) => setConfig((previous) => ({ ...previous, name: event.target.value }))
+                      })
+                    ),
+                    field(
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-api-base` }, t("apiBase")),
+                      h("input", {
+                        id: `${id}-api-base`,
+                        className: "image-studio-input",
+                        value: config.apiBase,
+                        placeholder: t("apiBasePlaceholder"),
+                        onChange: (event) => setConfig((previous) => ({ ...previous, apiBase: event.target.value }))
+                      }),
+                      h("p", { className: "image-studio-muted" }, t("apiBaseHint"))
+                    ),
+                    field(
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-models-url` }, t("modelsUrl")),
+                      h("input", {
+                        id: `${id}-models-url`,
+                        className: "image-studio-input",
+                        value: config.modelsUrl,
+                        placeholder: t("modelsUrlPlaceholder", { apiBase: config.apiBase.trim() === "" ? "https://api.openai.com" : config.apiBase.trim() }),
+                        onChange: (event) => setConfig((previous) => ({ ...previous, modelsUrl: event.target.value }))
+                      }),
+                      h("p", { className: "image-studio-muted" }, t("modelsUrlHint"))
+                    ),
+                    field(
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-key` }, t("keyLabel", { env: key?.env ?? "IMAGE_API_KEY" })),
+                      h("input", {
+                        ref: keyRef,
+                        id: `${id}-key`,
+                        className: "image-studio-input",
+                        type: "password",
+                        autoComplete: "off",
+                        value: keyDraft,
+                        placeholder: keyConfigured ? t("keyKeepPlaceholder") : t("keyPlaceholder"),
+                        disabled: key?.writable === false,
+                        onChange: (event) => setKeyDraft(event.target.value)
+                      }),
+                      h("p", { className: "image-studio-muted" }, t(key?.writable === false ? "keyReadOnly" : "keyHint", { env: key?.env ?? "IMAGE_API_KEY" }))
+                    ),
+                    h(
+                      "div",
+                      { className: "image-studio-line image-studio-wide" },
+                      h("button", {
+                        type: "button",
+                        className: "image-studio-button",
+                        "data-variant": "primary",
+                        disabled: config.busy || config.apiBase.trim() === "",
+                        onClick: () => {
+                          void saveConnection();
+                        }
+                      }, config.busy ? t("configSaving") : t("configSave")),
+                      notice(connectionMessage)
+                    )
+                  )
                 ),
                 h(
                   "div",
-                  { className: "image-studio-config" },
+                  { className: "image-studio-work" },
                   h(
-                    "div",
-                    { className: "image-studio-row image-studio-wide" },
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-profile` }, t("profiles")),
+                    "section",
+                    { className: "image-studio-card image-studio-composer" },
                     h(
                       "div",
-                      { className: "image-studio-line" },
-                      h("select", {
-                        id: `${id}-profile`,
-                        className: "image-studio-select",
-                        value: config.id,
-                        disabled: config.busy,
+                      { className: "image-studio-row" },
+                      h(
+                        "div",
+                        { className: "image-studio-line image-studio-between" },
+                        h("label", { className: "image-studio-subtitle", htmlFor: `${id}-model` }, t("models")),
+                        catalog.data && h("span", { className: "image-studio-muted", title: catalog.data.source }, t("modelCount", { count: models.length }))
+                      ),
+                      h(
+                        "div",
+                        { className: "image-studio-line" },
+                        h(
+                          "select",
+                          { ref: modelRef, id: `${id}-model`, className: "image-studio-select", value: form.model, disabled: !keyConfigured, onChange: update2("model") },
+                          h("option", { value: "" }, t("modelsChoose")),
+                          catalog.data !== null && form.model !== "" && !models.some((model) => model.id === form.model) ? h("option", { value: form.model }, t("modelsUnavailable", { model: form.model })) : null,
+                          ...models.map((model) => h("option", { key: model.id, value: model.id }, model.id))
+                        ),
+                        h("button", {
+                          type: "button",
+                          className: "image-studio-button",
+                          disabled: !keyConfigured || catalog.loading,
+                          onClick: refreshModels
+                        }, catalog.loading ? t("modelsLoading") : t("modelsRefresh"))
+                      ),
+                      catalog.error ? h("p", { className: "image-studio-notice", "data-tone": "error" }, t("modelsFailed", { message: catalog.error })) : null,
+                      catalog.data?.fallbackUsed && h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("modelsFallback")),
+                      catalog.data && models.length === 0 ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("modelsEmpty")) : null
+                    ),
+                    h(
+                      "div",
+                      { className: "image-studio-tabs", role: "group", "aria-label": t("mode") },
+                      h("button", {
+                        type: "button",
+                        className: "image-studio-button",
+                        "aria-pressed": form.mode === "generate",
+                        onClick: () => setForm((previous) => ({ ...previous, mode: "generate" }))
+                      }, t("modeGenerate")),
+                      h("button", {
+                        type: "button",
+                        className: "image-studio-button",
+                        "aria-pressed": form.mode === "edit",
+                        onClick: () => setForm((previous) => ({ ...previous, mode: "edit" }))
+                      }, t("modeEdit"))
+                    ),
+                    h(
+                      "div",
+                      { className: "image-studio-editor" },
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-prompt` }, t("prompt")),
+                      h("textarea", {
+                        id: `${id}-prompt`,
+                        ref: promptRef,
+                        className: "image-studio-textarea",
+                        rows: 4,
+                        value: form.prompt,
+                        placeholder: t("promptPlaceholder"),
+                        onChange: update2("prompt")
+                      })
+                    ),
+                    form.mode === "edit" ? h(
+                      "div",
+                      { className: "image-studio-row" },
+                      h("label", { className: "image-studio-label", htmlFor: `${id}-reference` }, t("reference")),
+                      h(
+                        "div",
+                        { className: "image-studio-tools" },
+                        h("input", { hidden: true, type: "file", ref: fileRef, accept: "image/png,image/jpeg,image/webp,image/gif", onChange: chooseFile }),
+                        action("upload", () => fileRef.current?.click()),
+                        action("pick", () => {
+                          setGallery(true);
+                          requestAnimationFrame(() => historyRef.current?.scrollIntoView({ block: "start" }));
+                        }, !results.some((item) => !item.task.outsideWorkspace)),
+                        (localFile || form.reference) && action("clear", () => chooseReference(""))
+                      ),
+                      fileError && notice({ tone: "error", text: t("badFile") }),
+                      (localFile || selected) && h(
+                        "div",
+                        { className: "image-studio-ref" },
+                        h("img", { src: localFile ? preview || void 0 : selected.url, alt: t("reference"), onError: localFile ? () => {
+                          chooseReference("");
+                          setFileError(true);
+                        } : void 0 }),
+                        h("span", { className: "image-studio-muted" }, localFile ? localFile.name + " · " + t("local") : selected.task.model)
+                      ),
+                      h("input", {
+                        id: id + "-reference",
+                        ref: referenceRef,
+                        className: "image-studio-input",
+                        value: localFile ? localFile.name : form.reference,
+                        readOnly: !!localFile,
+                        placeholder: t("referencePlaceholder"),
                         onChange: (event) => {
-                          void switchProfile(event.target.value);
+                          setFileError(false);
+                          update2("reference")(event);
                         }
-                      }, ...(state.status?.profiles ?? []).map((profile) => h("option", { key: profile.id, value: profile.id }, profile.name))),
-                      h("button", {
-                        type: "button",
-                        className: "image-studio-button",
-                        disabled: config.busy,
-                        onClick: () => {
-                          void createProfile();
-                        }
-                      }, t("newProfile")),
-                      h("button", {
-                        type: "button",
-                        className: "image-studio-button",
-                        disabled: config.busy || !state.status || (state.status.profiles?.length ?? 0) <= 1,
-                        onClick: () => {
-                          void deleteProfile();
-                        }
-                      }, t("deleteProfile"))
-                    )
-                  ),
-                  field(
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-profile-name` }, t("profileName")),
-                    h("input", {
-                      id: `${id}-profile-name`,
-                      className: "image-studio-input",
-                      value: config.name,
-                      placeholder: t("profileNamePlaceholder"),
-                      onChange: (event) => setConfig((previous) => ({ ...previous, name: event.target.value }))
-                    })
-                  ),
-                  field(
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-api-base` }, t("apiBase")),
-                    h("input", {
-                      id: `${id}-api-base`,
-                      className: "image-studio-input",
-                      value: config.apiBase,
-                      placeholder: t("apiBasePlaceholder"),
-                      onChange: (event) => setConfig((previous) => ({ ...previous, apiBase: event.target.value }))
-                    }),
-                    h("p", { className: "image-studio-muted" }, t("apiBaseHint"))
-                  ),
-                  field(
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-models-url` }, t("modelsUrl")),
-                    h("input", {
-                      id: `${id}-models-url`,
-                      className: "image-studio-input",
-                      value: config.modelsUrl,
-                      placeholder: t("modelsUrlPlaceholder", { apiBase: config.apiBase.trim() === "" ? "https://api.openai.com" : config.apiBase.trim() }),
-                      onChange: (event) => setConfig((previous) => ({ ...previous, modelsUrl: event.target.value }))
-                    }),
-                    h("p", { className: "image-studio-muted" }, t("modelsUrlHint"))
-                  ),
-                  field(
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-key` }, t("keyLabel", { env: key?.env ?? "IMAGE_API_KEY" })),
-                    h("input", {
-                      ref: keyRef,
-                      id: `${id}-key`,
-                      className: "image-studio-input",
-                      type: "password",
-                      autoComplete: "off",
-                      value: keyDraft,
-                      placeholder: keyConfigured ? t("keyKeepPlaceholder") : t("keyPlaceholder"),
-                      disabled: key?.writable === false,
-                      onChange: (event) => setKeyDraft(event.target.value)
-                    }),
-                    h("p", { className: "image-studio-muted" }, t(key?.writable === false ? "keyReadOnly" : "keyHint", { env: key?.env ?? "IMAGE_API_KEY" }))
+                      }),
+                      h("p", { className: "image-studio-muted" }, t("referenceHint"))
+                    ) : null
                   ),
                   h(
-                    "div",
-                    { className: "image-studio-line image-studio-wide" },
+                    "section",
+                    { className: "image-studio-card image-studio-settings" },
+                    h(
+                      "div",
+                      { className: "image-studio-row", role: "group", "aria-label": t("size") },
+                      h(
+                        "div",
+                        { className: "image-studio-line", style: { justifyContent: "space-between" } },
+                        h("h3", { className: "image-studio-subtitle" }, icon("frame"), t("size")),
+                        h(
+                          "label",
+                          { className: "image-studio-line image-studio-switch" },
+                          h("input", { type: "checkbox", role: "switch", checked: form.custom, onChange: toggleCustom }),
+                          t("customSize")
+                        )
+                      ),
+                      !form.custom && h(
+                        "div",
+                        { className: "image-studio-pair" },
+                        h(
+                          "label",
+                          { className: "image-studio-cell" },
+                          t("ratio"),
+                          h(
+                            "select",
+                            { className: "image-studio-select", "aria-label": t("ratio"), value: form.ratio, disabled: form.custom, onChange: update2("ratio") },
+                            h("option", { value: "" }, t("autoSize")),
+                            h("option", { value: "1:1" }, "1:1"),
+                            ...[["landscape", landscape], ["portrait", portrait]].map(([label, options]) => h("optgroup", { key: label, label: t(label) }, ...options.map(([ratio]) => h("option", { key: ratio, value: ratio }, ratio))))
+                          )
+                        ),
+                        h(
+                          "label",
+                          { className: "image-studio-cell" },
+                          t("tier"),
+                          h(
+                            "select",
+                            { className: "image-studio-select", "aria-label": t("tier"), value: preset ? form.tier : "", disabled: !preset, onChange: update2("tier") },
+                            !preset && h("option", { value: "" }, t("autoTier")),
+                            ...tiers.map((tier) => h("option", { key: tier, value: tier }, tier))
+                          )
+                        )
+                      ),
+                      h(
+                        "div",
+                        { className: "image-studio-pair" },
+                        ...[["width", width], ["height", height]].map(([name2, value]) => h(
+                          "label",
+                          { key: name2, className: "image-studio-cell" },
+                          t(name2),
+                          h("input", {
+                            className: "image-studio-input",
+                            type: "number",
+                            min: 1,
+                            step: 1,
+                            placeholder: "—",
+                            value,
+                            readOnly: !form.custom,
+                            onChange: form.custom ? update2(name2) : void 0
+                          })
+                        ))
+                      ),
+                      h("p", { className: "image-studio-muted" }, t("sizeHint"))
+                    ),
+                    h(
+                      "details",
+                      { className: "image-studio-details" },
+                      h("summary", null, t("advanced")),
+                      h(
+                        "div",
+                        { className: "image-studio-row" },
+                        h("p", { className: "image-studio-muted" }, t("optionalHint")),
+                        h(
+                          "div",
+                          { className: "image-studio-pair" },
+                          field(
+                            h("label", { className: "image-studio-label", htmlFor: `${id}-n` }, t("count")),
+                            h("input", { id: `${id}-n`, className: "image-studio-input", type: "number", min: 1, max: 10, value: form.n, onChange: update2("n") })
+                          ),
+                          field(
+                            h("label", { className: "image-studio-label", htmlFor: `${id}-quality` }, t("quality")),
+                            h("input", { id: `${id}-quality`, className: "image-studio-input", value: form.quality, onChange: update2("quality") })
+                          )
+                        )
+                      )
+                    ),
                     h("button", {
                       type: "button",
                       className: "image-studio-button",
                       "data-variant": "primary",
-                      disabled: config.busy || config.apiBase.trim() === "",
-                      onClick: () => {
-                        void saveConnection();
-                      }
-                    }, config.busy ? t("configSaving") : t("configSave")),
-                    notice(connectionMessage)
+                      disabled: !canSubmit,
+                      onClick: submit
+                    }, icon("spark"), busy ? t("submitting") : form.mode === "edit" ? t("submitEdit") : t("submit")),
+                    missing && !busy && !catalog.loading && !state.loading && h("button", {
+                      type: "button",
+                      className: "image-studio-help",
+                      onClick: missing[1]
+                    }, missing[0]),
+                    notice(message)
                   )
-                )
-              ),
-              h(
-                "div",
-                { className: "image-studio-work" },
-                h(
-                  "section",
-                  { className: "image-studio-card image-studio-composer" },
-                  h(
-                    "div",
-                    { className: "image-studio-row" },
-                    h(
-                      "div",
-                      { className: "image-studio-line image-studio-between" },
-                      h("label", { className: "image-studio-subtitle", htmlFor: `${id}-model` }, t("models")),
-                      catalog.data && h("span", { className: "image-studio-muted", title: catalog.data.source }, t("modelCount", { count: models.length }))
-                    ),
-                    h(
-                      "div",
-                      { className: "image-studio-line" },
-                      h(
-                        "select",
-                        { ref: modelRef, id: `${id}-model`, className: "image-studio-select", value: form.model, disabled: !keyConfigured, onChange: update2("model") },
-                        h("option", { value: "" }, t("modelsChoose")),
-                        catalog.data !== null && form.model !== "" && !models.some((model) => model.id === form.model) ? h("option", { value: form.model }, t("modelsUnavailable", { model: form.model })) : null,
-                        ...models.map((model) => h("option", { key: model.id, value: model.id }, model.id))
-                      ),
-                      h("button", {
-                        type: "button",
-                        className: "image-studio-button",
-                        disabled: !keyConfigured || catalog.loading,
-                        onClick: refreshModels
-                      }, catalog.loading ? t("modelsLoading") : t("modelsRefresh"))
-                    ),
-                    catalog.error ? h("p", { className: "image-studio-notice", "data-tone": "error" }, t("modelsFailed", { message: catalog.error })) : null,
-                    catalog.data?.fallbackUsed && h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("modelsFallback")),
-                    catalog.data && models.length === 0 ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("modelsEmpty")) : null
-                  ),
-                  h(
-                    "div",
-                    { className: "image-studio-tabs", role: "group", "aria-label": t("mode") },
-                    h("button", {
-                      type: "button",
-                      className: "image-studio-button",
-                      "aria-pressed": form.mode === "generate",
-                      onClick: () => setForm((previous) => ({ ...previous, mode: "generate" }))
-                    }, t("modeGenerate")),
-                    h("button", {
-                      type: "button",
-                      className: "image-studio-button",
-                      "aria-pressed": form.mode === "edit",
-                      onClick: () => setForm((previous) => ({ ...previous, mode: "edit" }))
-                    }, t("modeEdit"))
-                  ),
-                  h(
-                    "div",
-                    { className: "image-studio-editor" },
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-prompt` }, t("prompt")),
-                    h("textarea", {
-                      id: `${id}-prompt`,
-                      ref: promptRef,
-                      className: "image-studio-textarea",
-                      rows: 4,
-                      value: form.prompt,
-                      placeholder: t("promptPlaceholder"),
-                      onChange: update2("prompt")
-                    })
-                  ),
-                  form.mode === "edit" ? h(
-                    "div",
-                    { className: "image-studio-row" },
-                    h("label", { className: "image-studio-label", htmlFor: `${id}-reference` }, t("reference")),
-                    h(
-                      "div",
-                      { className: "image-studio-tools" },
-                      h("input", { hidden: true, type: "file", ref: fileRef, accept: "image/png,image/jpeg,image/webp,image/gif", onChange: chooseFile }),
-                      action("upload", () => fileRef.current?.click()),
-                      action("pick", () => {
-                        setGallery(true);
-                        requestAnimationFrame(() => historyRef.current?.scrollIntoView({ block: "start" }));
-                      }, !results.some((item) => !item.task.outsideWorkspace)),
-                      (localFile || form.reference) && action("clear", () => chooseReference(""))
-                    ),
-                    fileError && notice({ tone: "error", text: t("badFile") }),
-                    (localFile || selected) && h(
-                      "div",
-                      { className: "image-studio-ref" },
-                      h("img", { src: localFile ? preview || void 0 : selected.url, alt: t("reference"), onError: localFile ? () => {
-                        chooseReference("");
-                        setFileError(true);
-                      } : void 0 }),
-                      h("span", { className: "image-studio-muted" }, localFile ? localFile.name + " · " + t("local") : selected.task.model)
-                    ),
-                    h("input", {
-                      id: id + "-reference",
-                      ref: referenceRef,
-                      className: "image-studio-input",
-                      value: localFile ? localFile.name : form.reference,
-                      readOnly: !!localFile,
-                      placeholder: t("referencePlaceholder"),
-                      onChange: (event) => {
-                        setFileError(false);
-                        update2("reference")(event);
-                      }
-                    }),
-                    h("p", { className: "image-studio-muted" }, t("referenceHint"))
-                  ) : null
                 ),
                 h(
                   "section",
-                  { className: "image-studio-card image-studio-settings" },
+                  { ref: historyRef, className: "image-studio-row image-studio-history" },
                   h(
                     "div",
-                    { className: "image-studio-row", role: "group", "aria-label": t("size") },
+                    { className: "image-studio-line image-studio-between" },
+                    h("h3", { className: "image-studio-subtitle" }, icon("history"), `${t("tasks")} (${state.tasks.length})`),
                     h(
                       "div",
-                      { className: "image-studio-line", style: { justifyContent: "space-between" } },
-                      h("h3", { className: "image-studio-subtitle" }, icon("frame"), t("size")),
-                      h(
-                        "label",
-                        { className: "image-studio-line image-studio-switch" },
-                        h("input", { type: "checkbox", role: "switch", checked: form.custom, onChange: toggleCustom }),
-                        t("customSize")
-                      )
-                    ),
-                    !form.custom && h(
-                      "div",
-                      { className: "image-studio-pair" },
-                      h(
-                        "label",
-                        { className: "image-studio-cell" },
-                        t("ratio"),
-                        h(
-                          "select",
-                          { className: "image-studio-select", "aria-label": t("ratio"), value: form.ratio, disabled: form.custom, onChange: update2("ratio") },
-                          h("option", { value: "" }, t("autoSize")),
-                          h("option", { value: "1:1" }, "1:1"),
-                          ...[["landscape", landscape], ["portrait", portrait]].map(([label, options]) => h("optgroup", { key: label, label: t(label) }, ...options.map(([ratio]) => h("option", { key: ratio, value: ratio }, ratio))))
-                        )
-                      ),
-                      h(
-                        "label",
-                        { className: "image-studio-cell" },
-                        t("tier"),
-                        h(
-                          "select",
-                          { className: "image-studio-select", "aria-label": t("tier"), value: preset ? form.tier : "", disabled: !preset, onChange: update2("tier") },
-                          !preset && h("option", { value: "" }, t("autoTier")),
-                          ...tiers.map((tier) => h("option", { key: tier, value: tier }, tier))
-                        )
-                      )
-                    ),
-                    h(
-                      "div",
-                      { className: "image-studio-pair" },
-                      ...[["width", width], ["height", height]].map(([name, value]) => h(
-                        "label",
-                        { key: name, className: "image-studio-cell" },
-                        t(name),
-                        h("input", {
-                          className: "image-studio-input",
-                          type: "number",
-                          min: 1,
-                          step: 1,
-                          placeholder: "—",
-                          value,
-                          readOnly: !form.custom,
-                          onChange: form.custom ? update2(name) : void 0
-                        })
-                      ))
-                    ),
-                    h("p", { className: "image-studio-muted" }, t("sizeHint"))
-                  ),
-                  h(
-                    "details",
-                    { className: "image-studio-details" },
-                    h("summary", null, t("advanced")),
-                    h(
-                      "div",
-                      { className: "image-studio-row" },
-                      h("p", { className: "image-studio-muted" }, t("optionalHint")),
-                      h(
-                        "div",
-                        { className: "image-studio-pair" },
-                        field(
-                          h("label", { className: "image-studio-label", htmlFor: `${id}-n` }, t("count")),
-                          h("input", { id: `${id}-n`, className: "image-studio-input", type: "number", min: 1, max: 10, value: form.n, onChange: update2("n") })
-                        ),
-                        field(
-                          h("label", { className: "image-studio-label", htmlFor: `${id}-quality` }, t("quality")),
-                          h("input", { id: `${id}-quality`, className: "image-studio-input", value: form.quality, onChange: update2("quality") })
-                        )
-                      )
+                      { className: "image-studio-tabs", role: "group", "aria-label": t("tasks") },
+                      ...["list", "gallery"].map((view) => h("button", { key: view, type: "button", className: "image-studio-button", "aria-pressed": gallery === (view === "gallery"), onClick: () => setGallery(view === "gallery") }, t(view)))
                     )
                   ),
-                  h("button", {
-                    type: "button",
-                    className: "image-studio-button",
-                    "data-variant": "primary",
-                    disabled: !canSubmit,
-                    onClick: submit
-                  }, icon("spark"), busy ? t("submitting") : form.mode === "edit" ? t("submitEdit") : t("submit")),
-                  missing && !busy && !catalog.loading && !state.loading && h("button", {
-                    type: "button",
-                    className: "image-studio-help",
-                    onClick: missing[1]
-                  }, missing[0]),
-                  notice(message)
-                )
-              ),
-              h(
-                "section",
-                { ref: historyRef, className: "image-studio-row image-studio-history" },
-                h(
-                  "div",
-                  { className: "image-studio-line image-studio-between" },
-                  h("h3", { className: "image-studio-subtitle" }, icon("history"), `${t("tasks")} (${state.tasks.length})`),
+                  state.status && h("p", { className: "image-studio-muted" }, t("outputDir", { dir: state.status.outputDir })),
+                  gallery && results.length > 0 && h(
+                    "div",
+                    { className: "image-studio-gallery" },
+                    ...results.map(({ task, image, index, url }) => h(
+                      "article",
+                      { key: url, className: "image-studio-tile" },
+                      h("a", { href: url, target: "_blank", rel: "noreferrer", title: image.path }, h("img", { src: url, loading: "lazy", alt: task.prompt || t("imageAlt", { index: index + 1 }) })),
+                      h("p", { className: "image-studio-muted", title: task.prompt }, task.prompt || task.model),
+                      imageTools(task, image, index, true)
+                    ))
+                  ),
+                  state.loading ? h("p", { className: "image-studio-muted" }, t("loading")) : null,
+                  pollError ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("pollFailed", { message: pollError })) : null,
+                  !state.loading && state.tasks.length === 0 ? h("p", { className: "image-studio-muted image-studio-empty" }, icon("image", 28), t("tasksEmpty")) : null,
                   h(
                     "div",
-                    { className: "image-studio-tabs", role: "group", "aria-label": t("tasks") },
-                    ...["list", "gallery"].map((view) => h("button", { key: view, type: "button", className: "image-studio-button", "aria-pressed": gallery === (view === "gallery"), onClick: () => setGallery(view === "gallery") }, t(view)))
-                  )
-                ),
-                state.status && h("p", { className: "image-studio-muted" }, t("outputDir", { dir: state.status.outputDir })),
-                gallery && results.length > 0 && h(
-                  "div",
-                  { className: "image-studio-gallery" },
-                  ...results.map(({ task, image, index, url }) => h(
-                    "article",
-                    { key: url, className: "image-studio-tile" },
-                    h("a", { href: url, target: "_blank", rel: "noreferrer", title: image.path }, h("img", { src: url, loading: "lazy", alt: task.prompt || t("imageAlt", { index: index + 1 }) })),
-                    h("p", { className: "image-studio-muted", title: task.prompt }, task.prompt || task.model),
-                    imageTools(task, image, index, true)
-                  ))
-                ),
-                state.loading ? h("p", { className: "image-studio-muted" }, t("loading")) : null,
-                pollError ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("pollFailed", { message: pollError })) : null,
-                !state.loading && state.tasks.length === 0 ? h("p", { className: "image-studio-muted image-studio-empty" }, icon("image", 28), t("tasksEmpty")) : null,
-                h(
-                  "div",
-                  { className: gallery ? "image-studio-row" : "image-studio-list" },
-                  ...state.tasks.filter((task) => !gallery || !task.images.length || task.status !== "succeeded" || task.saveError).map((task) => {
-                    const running = isActive(task.status);
-                    const failure = forgetError?.taskId === task.taskId ? notice(forgetError) : null;
-                    const reuse = () => {
-                      setForm((previous) => ({ ...previous, prompt: task.prompt }));
-                      promptRef.current?.focus();
-                    };
-                    const details = (copyError) => h(
-                      "article",
-                      { key: task.taskId, className: "image-studio-task" },
-                      h(
-                        "div",
-                        { className: "image-studio-line" },
-                        h("span", { className: "image-studio-chip", "data-status": task.status }, STATUS_KEYS[task.status] === void 0 ? task.status : t(STATUS_KEYS[task.status])),
-                        task.model ? h("span", { className: "image-studio-muted" }, task.model) : null,
-                        h("span", { className: "image-studio-muted" }, new Date(task.createdAt).toLocaleString())
-                      ),
-                      copyError,
-                      task.prompt ? h("p", { className: "image-studio-prompt" }, task.prompt) : null,
-                      task.error ? h("p", { className: "image-studio-notice", "data-tone": "error" }, task.error) : null,
-                      task.saveError ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("saveError", { message: task.saveError })) : null,
-                      task.pollError ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("pollFailed", { message: task.pollError })) : null,
-                      task.outsideWorkspace ? h("p", { className: "image-studio-muted" }, t("outsideWorkspace")) : null,
-                      task.images.length === 0 ? null : h(
-                        "div",
-                        { className: "image-studio-grid" },
-                        ...task.images.map((image, index) => h(
+                    { className: gallery ? "image-studio-row" : "image-studio-list" },
+                    ...state.tasks.filter((task) => !gallery || !task.images.length || task.status !== "succeeded" || task.saveError).map((task) => {
+                      const running = isActive(task.status);
+                      const failure = forgetError?.taskId === task.taskId ? notice(forgetError) : null;
+                      const reuse = () => {
+                        setForm((previous) => ({ ...previous, prompt: task.prompt }));
+                        promptRef.current?.focus();
+                      };
+                      const details = (copyError) => h(
+                        "article",
+                        { key: task.taskId, className: "image-studio-task" },
+                        h(
                           "div",
-                          { key: image.path, className: "image-studio-cell" },
-                          h(
-                            "a",
-                            { href: imageUrl(task.taskId, index), target: "_blank", rel: "noreferrer", title: image.path },
-                            h("img", { src: imageUrl(task.taskId, index), alt: t("imageAlt", { index: index + 1 }), loading: "lazy" })
-                          ),
-                          !gallery && h("span", { className: "image-studio-muted" }, image.path),
-                          (gallery || task.images.length > 1) && imageTools(task, image, index, false)
-                        ))
-                      ),
-                      gallery && h(
-                        "div",
-                        { className: "image-studio-actions" },
-                        task.status === "unconfirmed" ? null : h("button", {
-                          type: "button",
-                          className: "image-studio-button",
-                          onClick: () => {
-                            void poll(task.taskId);
-                          }
-                        }, t("poll")),
-                        task.prompt ? action("reuse", reuse) : null,
-                        h("button", {
-                          type: "button",
-                          className: "image-studio-button",
-                          disabled: running,
-                          title: t("forgetHint"),
-                          onClick: () => {
-                            void forget(task.taskId);
-                          }
-                        }, t("forget"))
-                      ),
-                      gallery && failure,
-                      running ? h("p", { className: "image-studio-muted" }, t("forgetBlocked")) : null
-                    );
-                    return gallery ? details() : h(HistoryRow, { key: task.taskId, task, t, chooseReference, reuse, poll, forget, failure }, details);
-                  })
+                          { className: "image-studio-line" },
+                          h("span", { className: "image-studio-chip", "data-status": task.status }, STATUS_KEYS[task.status] === void 0 ? task.status : t(STATUS_KEYS[task.status])),
+                          task.model ? h("span", { className: "image-studio-muted" }, task.model) : null,
+                          h("span", { className: "image-studio-muted" }, new Date(task.createdAt).toLocaleString())
+                        ),
+                        copyError,
+                        task.prompt ? h("p", { className: "image-studio-prompt" }, task.prompt) : null,
+                        task.error ? h("p", { className: "image-studio-notice", "data-tone": "error" }, task.error) : null,
+                        task.saveError ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("saveError", { message: task.saveError })) : null,
+                        task.pollError ? h("p", { className: "image-studio-notice", "data-tone": "warn" }, t("pollFailed", { message: task.pollError })) : null,
+                        task.outsideWorkspace ? h("p", { className: "image-studio-muted" }, t("outsideWorkspace")) : null,
+                        task.images.length === 0 ? null : h(
+                          "div",
+                          { className: "image-studio-grid" },
+                          ...task.images.map((image, index) => h(
+                            "div",
+                            { key: image.path, className: "image-studio-cell" },
+                            h(
+                              "a",
+                              { href: imageUrl(task.taskId, index), target: "_blank", rel: "noreferrer", title: image.path },
+                              h("img", { src: imageUrl(task.taskId, index), alt: t("imageAlt", { index: index + 1 }), loading: "lazy" })
+                            ),
+                            !gallery && h("span", { className: "image-studio-muted" }, image.path),
+                            (gallery || task.images.length > 1) && imageTools(task, image, index, false)
+                          ))
+                        ),
+                        gallery && h(
+                          "div",
+                          { className: "image-studio-actions" },
+                          task.status === "unconfirmed" ? null : h("button", {
+                            type: "button",
+                            className: "image-studio-button",
+                            onClick: () => {
+                              void poll(task.taskId);
+                            }
+                          }, t("poll")),
+                          task.prompt ? action("reuse", reuse) : null,
+                          h("button", {
+                            type: "button",
+                            className: "image-studio-button",
+                            disabled: running,
+                            title: t("forgetHint"),
+                            onClick: () => {
+                              void forget(task.taskId);
+                            }
+                          }, t("forget"))
+                        ),
+                        gallery && failure,
+                        running ? h("p", { className: "image-studio-muted" }, t("forgetBlocked")) : null
+                      );
+                      return gallery ? details() : h(HistoryRow, { key: task.taskId, task, t, chooseReference, reuse, poll, forget, failure }, details);
+                    })
+                  )
                 )
-              )
+              )))
             )
           );
         };
