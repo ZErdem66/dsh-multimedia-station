@@ -68,6 +68,7 @@ type Props = {
   post: (path: string, body: unknown) => Promise<unknown>
   t: (key: string) => string
   workload: 'music' | 'speech'
+  referencePick?: import('./library.js').Reference
   sessionId: string
   visible: boolean
   profiles: (Profile & { online: boolean })[]
@@ -75,7 +76,7 @@ type Props = {
 }
 type Change = { currentTarget: { value: string } }
 const active = (r: RecordItem) => r.status === 'queued' || r.status === 'running'
-function readWav(file: File) {
+export function readWav(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
@@ -144,7 +145,16 @@ export function createComposer(
       url && h('a', { href: url, download: `${r.kind}-${r.id}.wav` }, t('audioDownload')),
     )
   }
-  return function Composer({ post, t, workload, sessionId, visible, profiles, onStatus }: Props) {
+  return function Composer({
+    referencePick,
+    post,
+    t,
+    workload,
+    sessionId,
+    visible,
+    profiles,
+    onStatus,
+  }: Props) {
     const music = workload === 'music'
     const eligible = profiles.filter(
       (p) =>
@@ -154,6 +164,8 @@ export function createComposer(
           ? p.family === 'ace_music'
           : ['breeze_tts', 'index_tts2', 'fish_drama3'].includes(p.family)),
     )
+    const [voices, setVoices] = useState<import('../audiocpp/voices.js').Voice[]>([]),
+      [voiceId, chooseVoice] = useState('')
     const [id, choose] = useState(''),
       [text, setText] = useState(''),
       [instruction, describe] = useState(''),
@@ -177,6 +189,29 @@ export function createComposer(
       index = family === 'index_tts2',
       breeze = family === 'breeze_tts',
       useDesign = breeze && (current?.task === 'vdes' || (current?.task === 'tts' && design))
+    useEffect(() => {
+      if (!referencePick) return undefined
+      setDesign(false)
+      chooseVoice(referencePick.voice?.id ?? '')
+      setFile(referencePick.file ?? null)
+      transcribe(referencePick.transcript)
+      if (current?.task === 'vdes') choose(eligible.find((p) => p.task !== 'vdes')?.id ?? '')
+      return undefined
+    }, [referencePick])
+    useEffect(() => {
+      if (!visible || music) return
+      let live = true
+      void post('/audio', { action: 'voices' })
+        .then((result) => {
+          if (live) setVoices((result as { items: typeof voices }).items)
+        })
+        .catch((e) => {
+          if (live) setError(String(e))
+        })
+      return () => {
+        live = false
+      }
+    }, [visible, music, post])
     const pending = items.some(active)
     useEffect(() => {
       if (!visible || !sessionId) return
@@ -251,6 +286,7 @@ export function createComposer(
             ? { mode: 'design', instruction }
             : {
                 mode: 'reference',
+                voiceId: voiceId || undefined,
                 wav: file ? await readWav(file) : '',
                 transcript: index ? '' : transcript,
               }
@@ -301,7 +337,9 @@ export function createComposer(
         ? !instrumental && !lyrics.trim()
         : useDesign
           ? !instruction.trim()
-          : !file || (!index && !transcript.trim()))
+          : voiceId
+            ? !voices.some((v) => v.id === voiceId)
+            : !file || (!index && !transcript.trim()))
     return h(
       'div',
       { className: 'image-studio-row' },
@@ -374,6 +412,28 @@ export function createComposer(
           h(
             'label',
             { className: 'image-studio-cell' },
+            t('voiceStored'),
+            h(
+              'select',
+              {
+                className: 'image-studio-select',
+                value: voiceId,
+                onChange: (e: Change) => {
+                  chooseVoice(e.currentTarget.value)
+                  setFile(null)
+                  transcribe('')
+                },
+              },
+              h('option', { value: '' }, t('voiceReference')),
+              ...voices.map((v) => h('option', { key: v.id, value: v.id }, v.name)),
+            ),
+          ),
+        !music &&
+          !voiceId &&
+          !useDesign &&
+          h(
+            'label',
+            { className: 'image-studio-cell' },
             t('voiceReference'),
             h('input', {
               type: 'file',
@@ -393,7 +453,11 @@ export function createComposer(
             }),
             h('small', null, file?.name ?? t('wavHelp')),
           ),
-        !music && !useDesign && !index && field('referenceWords', transcript, transcribe),
+        !music &&
+          !useDesign &&
+          !voiceId &&
+          !index &&
+          field('referenceWords', transcript, transcribe),
         index && field('emotionText', emotion, setEmotion),
         index && field('emotionStrength', strength, setStrength, true, t('audioReset')),
         spec &&

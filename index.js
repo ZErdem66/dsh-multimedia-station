@@ -30,7 +30,7 @@ import {
   taskBasename,
   waitForTask,
 } from './lib/core.js'
-import { createAudio } from './lib/audio.js'
+import { createAudio, audioTools } from './lib/audio.js'
 import { createRoutes } from './lib/http.js'
 import { TaskStore } from './lib/tasks.js'
 
@@ -1123,9 +1123,9 @@ function createTools(ctx, studio) {
   }))
 }
 
-function registerSkill(ctx, config) {
+function registerSkill(ctx, config, name = 'image-studio') {
   if (config.registerSkill === false) return
-  const file = fileURLToPath(new URL('./skill/image-studio/SKILL.md', import.meta.url))
+  const file = fileURLToPath(new URL(`./skill/${name}/SKILL.md`, import.meta.url))
   try {
     const { fields, body } = parseFrontmatter(readFileSync(file, 'utf8'))
     if (!fields.name || !fields.description) throw new Error('SKILL.md frontmatter needs name and description')
@@ -1182,7 +1182,7 @@ export function apply(ctx, config) {
   }
 
   if (settings.registerTools !== false) {
-    for (const tool of createTools(ctx, studio)) {
+    for (const tool of [...createTools(ctx, studio), ...audioTools(audio)]) {
       ctx.effect(() => ctx.tools.register(tool), `image-studio: tool ${tool.name}`)
     }
   }
@@ -1202,6 +1202,6 @@ export function apply(ctx, config) {
     })
   }
 
-  ctx.inject(['skills'], function registerBundledSkill(scoped) { registerSkill(scoped, settings) })
+  ctx.inject(['skills'], function registerBundledSkill(scoped) { registerSkill(scoped, settings); registerSkill(scoped, settings, 'audio-studio') })
   ctx.logger?.info(`image-studio: ready (api ${studio.settings.apiBase}, catalog ${studio.settings.modelsUrl}, key ref ${studio.settings.keyEnv})`)
 }

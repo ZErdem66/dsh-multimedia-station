@@ -72,9 +72,10 @@ if (process.argv.includes('--with-harness')) {
 const exec = { agent, signal: AbortSignal.timeout(20_000) }
 const tool = name => tools.find(def => def.name === name)
 
-assert.deepEqual(tools.map(def => def.name).sort(), ['image_edit', 'image_generate', 'image_models', 'image_task'])
+assert.deepEqual(tools.map(def => def.name).sort(), ['audio_models','audio_music','audio_tts','audio_voices','image_edit', 'image_generate', 'image_models', 'image_task','media_task'])
 assert.equal(routes.length, 9)
-assert.equal(skills.length, 1)
+assert.equal(skills.length, 2)
+assert.equal(skills[1].name,'audio-studio')
 assert.equal(skills[0].name, 'image-studio')
 assert.ok(skills[0].content.includes('image_models'))
 assert.ok(Object.hasOwn(provided, 'imageStudio'))

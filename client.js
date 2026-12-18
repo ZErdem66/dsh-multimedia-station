@@ -1,6 +1,335 @@
 // Generated from src/client/panel.js by npm run generate. Edit the source instead.
 "use strict";
 (() => {
+  // src/client/library.ts
+  var enLibrary = {
+    tab_library: "Library",
+    voiceBank: "Voices",
+    allMedia: "All",
+    searchMedia: "Search titles, prompts or models",
+    libraryEmpty: "No matching items",
+    voiceUse: "Use for speech",
+    voiceName: "Voice name",
+    voiceSave: "Save voice",
+    voiceRename: "Rename",
+    voiceDelete: "Delete voice",
+    confirmVoice: "Delete this saved voice? The original recording will remain.",
+    voiceConsent: "I have permission to reuse this recording",
+    voiceAdd: "Add authorized WAV",
+    voiceStored: "Saved voices",
+    voiceSaved: "Voice saved",
+    voiceScope: "Works in this session · Voices shared in this profile"
+  };
+  var zhLibrary = {
+    tab_library: "媒体库",
+    voiceBank: "音色",
+    allMedia: "全部",
+    searchMedia: "搜索标题、提示词或模型",
+    libraryEmpty: "没有匹配的作品",
+    voiceUse: "用于语音",
+    voiceName: "音色名称",
+    voiceSave: "保存音色",
+    voiceRename: "改名",
+    voiceDelete: "删除音色",
+    confirmVoice: "确定删除此音色？原始录音会保留。",
+    voiceConsent: "我有权使用这段录音合成语音",
+    voiceAdd: "添加授权 WAV",
+    voiceStored: "已存音色",
+    voiceSaved: "音色已保存",
+    voiceScope: "作品仅显示本会话 · 音色在当前配置中共享"
+  };
+  async function blobFor(body) {
+    const res = await fetch("/api/image-studio/audio", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw Error(`HTTP ${res.status}`);
+    return res.blob();
+  }
+  function createLibrary(React, encode) {
+    const { createElement: h, useState, useEffect } = React;
+    return function Library({ visible, sessionId, post, request, t, imageUrl, edit, reuse }) {
+      const [voices, setVoices] = useState([]), [images, setImages] = useState([]), [audio, setAudio] = useState([]), [query, search] = useState(""), [kind, filter] = useState("all"), [error, fail] = useState(""), [revision, refresh] = useState(0), [file, setFile] = useState(null), [words, setWords] = useState(""), [name, setName] = useState(""), [consent, allow] = useState(false), [busy, block] = useState(false), [playing, play] = useState(""), [url, setUrl] = useState("");
+      useEffect(() => {
+        if (!visible || !sessionId) return;
+        let live = true;
+        fail("");
+        void Promise.all([
+          request(`/state?sessionId=${encodeURIComponent(sessionId)}`).then((x) => {
+            if (live)
+              setImages(x.tasks.filter((r) => r.sessionId === sessionId));
+          }),
+          post("/audio", { action: "voices" }).then((x) => {
+            if (live) setVoices(x.items);
+          }),
+          Promise.all(
+            ["music", "speech"].map((kind2) => post("/audio", { action: "history", kind: kind2, sessionId }))
+          ).then((x) => {
+            if (live)
+              setAudio(
+                x.flatMap((r) => r.items).filter((r) => r.status === "succeeded")
+              );
+          })
+        ]).catch((e) => {
+          if (live) fail(String(e));
+        });
+        return () => {
+          live = false;
+        };
+      }, [visible, sessionId, revision, request, post]);
+      useEffect(
+        () => () => {
+          if (url) URL.revokeObjectURL(url);
+        },
+        [url]
+      );
+      async function run(fn) {
+        block(true);
+        fail("");
+        try {
+          await fn();
+        } catch (e) {
+          fail(String(e));
+        } finally {
+          block(false);
+        }
+      }
+      const button = (k, click, disabled = false) => h(
+        "button",
+        {
+          className: "image-studio-button",
+          type: "button",
+          onClick: click,
+          disabled: busy || disabled
+        },
+        t(k)
+      );
+      const field = (k, value, set) => h(k === "referenceWords" ? "textarea" : "input", {
+        className: "image-studio-input",
+        "aria-label": t(k),
+        placeholder: t(k),
+        value,
+        onChange: (e) => set(e.target.value)
+      });
+      const rows = [
+        ...images.flatMap(
+          (r) => r.images.map(
+            (img, i) => ({
+              kind: "image",
+              id: `${r.taskId}-${i}`,
+              title: r.prompt || img.path,
+              model: r.model,
+              time: r.createdAt,
+              img,
+              r,
+              i
+            })
+          )
+        ),
+        ...audio.map(
+          (r) => ({ kind: r.kind, id: r.id, title: r.text, model: r.name, time: r.createdAt, r })
+        ),
+        ...voices.map(
+          (r) => ({
+            kind: "voice",
+            id: r.id,
+            title: r.name,
+            model: r.transcript,
+            time: r.createdAt,
+            r
+          })
+        )
+      ].filter(
+        (r) => (kind === "all" || r.kind === kind) && `${r.title} ${r.model}`.toLowerCase().includes(query.trim().toLowerCase())
+      ).sort((a, b) => b.time - a.time);
+      const labels = {
+        all: "allMedia",
+        image: "tab_image",
+        music: "tab_music",
+        speech: "tab_speech",
+        voice: "voiceBank"
+      };
+      return h(
+        "div",
+        { className: "image-studio-row" },
+        h("small", null, t("voiceScope")),
+        field("searchMedia", query, search),
+        h(
+          "div",
+          { className: "image-studio-line" },
+          ...Object.entries(labels).map(
+            ([key, label]) => h(
+              "button",
+              {
+                key,
+                className: "image-studio-button",
+                "aria-pressed": kind === key,
+                "data-variant": kind === key ? "primary" : void 0,
+                onClick: () => filter(key)
+              },
+              t(label)
+            )
+          ),
+          button("audioRefresh", () => refresh(revision + 1))
+        ),
+        file ? h(
+          "div",
+          { className: "image-studio-card" },
+          h("strong", null, file.name),
+          field("voiceName", name, setName),
+          field("referenceWords", words, setWords),
+          h(
+            "label",
+            null,
+            h("input", { type: "checkbox", checked: consent, onChange: () => allow(!consent) }),
+            t("voiceConsent")
+          ),
+          button(
+            "voiceSave",
+            () => run(async () => {
+              await post("/audio", {
+                action: "saveVoice",
+                authorized: consent,
+                name,
+                transcript: words,
+                wav: await encode(file)
+              });
+              setFile(null);
+              filter("voice");
+              search("");
+              refresh(revision + 1);
+            }),
+            !name.trim() || !words.trim() || !consent
+          ),
+          button("clear", () => setFile(null))
+        ) : h(
+          "label",
+          { className: "image-studio-cell" },
+          t("voiceAdd"),
+          h("input", {
+            type: "file",
+            accept: ".wav,audio/wav",
+            style: { width: "100%" },
+            onChange: (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              if (f.size > 8388608 || f.size < 44) return fail(t("wavError"));
+              setFile(f);
+              setWords("");
+              setName("");
+              allow(false);
+            }
+          })
+        ),
+        error && h("p", { role: "alert" }, error),
+        !rows.length && h("small", null, t("libraryEmpty")),
+        ...rows.map((row) => {
+          const { kind: kind2, id, title, model, time } = row;
+          const heading = h(
+            "small",
+            null,
+            `${t(labels[kind2])} · ${new Date(time).toLocaleString()} · ${model}`
+          );
+          const card = (...children) => h(
+            "article",
+            { key: `${kind2}-${id}`, className: "image-studio-card" },
+            heading,
+            h("strong", null, title),
+            ...children
+          );
+          if (row.kind === "image") {
+            const link = imageUrl(row.r.taskId, row.i);
+            return card(
+              h(
+                "a",
+                { href: link, target: "_blank", rel: "noreferrer" },
+                h("img", {
+                  src: link,
+                  alt: title,
+                  loading: "lazy",
+                  style: { width: "100%", maxHeight: 200, objectFit: "contain" }
+                })
+              ),
+              h(
+                "div",
+                { className: "image-studio-line" },
+                h("a", { href: link, download: row.img.path.split(/[\\/]/).pop() }, t("download")),
+                !row.r.outsideWorkspace && button("useAsReference", () => edit(row.img.path))
+              )
+            );
+          }
+          const blob = () => blobFor({ action: kind2 === "voice" ? "voiceDownload" : "download", id, sessionId, kind: kind2 });
+          const preview = playing === id && url ? h(
+            "div",
+            { className: "image-studio-row" },
+            visible && h("audio", { controls: true, src: url, style: { width: "100%", minWidth: 0 } }),
+            h("a", { href: url, download: `${kind2}-${id}.wav` }, t("audioDownload"))
+          ) : button(
+            "audioPlay",
+            () => run(async () => {
+              setUrl(URL.createObjectURL(await blob()));
+              play(id);
+            })
+          );
+          if (row.kind === "voice") {
+            const voice = row.r;
+            return card(
+              preview,
+              h(
+                "div",
+                { className: "image-studio-line" },
+                button("voiceUse", () => reuse({ voice, sessionId, transcript: voice.transcript })),
+                button(
+                  "voiceRename",
+                  () => run(async () => {
+                    const name2 = window.prompt(t("voiceName"), voice.name);
+                    if (!name2) return;
+                    await post("/audio", { action: "renameVoice", id, name: name2 });
+                    refresh(revision + 1);
+                  })
+                ),
+                button(
+                  "voiceDelete",
+                  () => run(async () => {
+                    if (!window.confirm(t("confirmVoice"))) return;
+                    await post("/audio", { action: "deleteVoice", id });
+                    if (playing === id) {
+                      play("");
+                      setUrl("");
+                    }
+                    refresh(revision + 1);
+                  })
+                )
+              )
+            );
+          }
+          const reference = async (save) => {
+            const data = await blob();
+            if (data.size > 8388608) throw Error(t("wavError"));
+            const f = new File([data], `${id}.wav`, { type: "audio/wav" });
+            if (save) {
+              setFile(f);
+              setName("");
+              setWords(title);
+              allow(false);
+            } else reuse({ sessionId, file: f, transcript: title });
+          };
+          return card(
+            preview,
+            kind2 === "speech" && h(
+              "div",
+              { className: "image-studio-line" },
+              button("voiceUse", () => run(() => reference(false))),
+              button("voiceSave", () => run(() => reference(true)))
+            )
+          );
+        })
+      );
+    };
+  }
+
   // src/shared/parameters.ts
   var scopes = ["load", "session", "request"];
   function object(value) {
@@ -454,13 +783,44 @@
         url && h("a", { href: url, download: `${r.kind}-${r.id}.wav` }, t("audioDownload"))
       );
     }
-    return function Composer({ post, t, workload, sessionId, visible, profiles, onStatus }) {
+    return function Composer({
+      referencePick,
+      post,
+      t,
+      workload,
+      sessionId,
+      visible,
+      profiles,
+      onStatus
+    }) {
       const music = workload === "music";
       const eligible = profiles.filter(
         (p) => p.online && p.mode === "offline" && (music ? p.family === "ace_music" : ["breeze_tts", "index_tts2", "fish_drama3"].includes(p.family))
       );
+      const [voices, setVoices] = useState([]), [voiceId, chooseVoice] = useState("");
       const [id, choose] = useState(""), [text, setText] = useState(""), [instruction, describe] = useState(""), [transcript, transcribe] = useState(""), [file, setFile] = useState(null), [design, setDesign] = useState(true), [lyrics, setLyrics] = useState(""), [instrumental, toggle] = useState(true), [seconds, duration] = useState(""), [emotion, setEmotion] = useState(""), [strength, setStrength] = useState(""), [options, setOptions] = useState({}), [spec, setSpec] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [items, list] = useState([]), [refresh, bump] = useState(0), [guard] = useState({ busy: false });
       const current = eligible.find((p) => p.id === id) ?? (!id ? eligible[0] : void 0), family = current?.family, index = family === "index_tts2", breeze = family === "breeze_tts", useDesign = breeze && (current?.task === "vdes" || current?.task === "tts" && design);
+      useEffect(() => {
+        if (!referencePick) return void 0;
+        setDesign(false);
+        chooseVoice(referencePick.voice?.id ?? "");
+        setFile(referencePick.file ?? null);
+        transcribe(referencePick.transcript);
+        if (current?.task === "vdes") choose(eligible.find((p) => p.task !== "vdes")?.id ?? "");
+        return void 0;
+      }, [referencePick]);
+      useEffect(() => {
+        if (!visible || music) return;
+        let live = true;
+        void post("/audio", { action: "voices" }).then((result) => {
+          if (live) setVoices(result.items);
+        }).catch((e) => {
+          if (live) setError(String(e));
+        });
+        return () => {
+          live = false;
+        };
+      }, [visible, music, post]);
       const pending = items.some(active);
       useEffect(() => {
         if (!visible || !sessionId) return;
@@ -527,6 +887,7 @@
             duration: seconds === "" ? void 0 : Number(seconds)
           } : useDesign ? { mode: "design", instruction } : {
             mode: "reference",
+            voiceId: voiceId || void 0,
             wav: file ? await readWav(file) : "",
             transcript: index ? "" : transcript
           };
@@ -562,7 +923,7 @@
           onChange: (e) => set(e.currentTarget.value)
         })
       );
-      const missing = !current || !text.trim() || !sessionId || (music ? !instrumental && !lyrics.trim() : useDesign ? !instruction.trim() : !file || !index && !transcript.trim());
+      const missing = !current || !text.trim() || !sessionId || (music ? !instrumental && !lyrics.trim() : useDesign ? !instruction.trim() : voiceId ? !voices.some((v) => v.id === voiceId) : !file || !index && !transcript.trim());
       return h(
         "div",
         { className: "image-studio-row" },
@@ -629,6 +990,25 @@
           !music && !useDesign && h(
             "label",
             { className: "image-studio-cell" },
+            t("voiceStored"),
+            h(
+              "select",
+              {
+                className: "image-studio-select",
+                value: voiceId,
+                onChange: (e) => {
+                  chooseVoice(e.currentTarget.value);
+                  setFile(null);
+                  transcribe("");
+                }
+              },
+              h("option", { value: "" }, t("voiceReference")),
+              ...voices.map((v) => h("option", { key: v.id, value: v.id }, v.name))
+            )
+          ),
+          !music && !voiceId && !useDesign && h(
+            "label",
+            { className: "image-studio-cell" },
             t("voiceReference"),
             h("input", {
               type: "file",
@@ -648,7 +1028,7 @@
             }),
             h("small", null, file?.name ?? t("wavHelp"))
           ),
-          !music && !useDesign && !index && field("referenceWords", transcript, transcribe),
+          !music && !useDesign && !voiceId && !index && field("referenceWords", transcript, transcribe),
           index && field("emotionText", emotion, setEmotion),
           index && field("emotionStrength", strength, setStrength, true, t("audioReset")),
           spec && current && h(
@@ -769,6 +1149,7 @@
     return function AudioPanel({
       post,
       t,
+      referencePick,
       sessionId,
       workload,
       visible
@@ -856,7 +1237,16 @@
         "div",
         { className: "image-studio-row" },
         error && h("p", { role: "alert" }, error),
-        h(Composer, { sessionId, profiles, workload, t, visible, post, onStatus: setStatus }),
+        h(Composer, {
+          referencePick,
+          sessionId,
+          profiles,
+          workload,
+          t,
+          visible,
+          post,
+          onStatus: setStatus
+        }),
         h(
           "details",
           { className: "image-studio-details" },
@@ -1033,6 +1423,7 @@
     factory(require2) {
       const React = require2("react");
       const h = React.createElement;
+      const Library = createLibrary(React, readWav);
       const AudioPanel = createAudioPanel(React);
       const Preview = createPreview(React);
       const { useCallback, useEffect, useId, useRef, useState } = React;
@@ -1040,7 +1431,7 @@
       const TAB_ID = "dsh-multimedia-station";
       const TAB_KIND = "image-studio";
       const API = "/api/image-studio";
-      const workloads = ["image", "music", "speech"];
+      const workloads = ["image", "music", "speech", "library"];
       const POLL_MS = 5e3;
       const en = {
         workload: "Task",
@@ -1048,6 +1439,7 @@
         tab_music: "Music",
         tab_speech: "Speech",
         advancedTools: "Advanced tools",
+        ...enLibrary,
         ...enPreview,
         ...enAudio,
         list: "List",
@@ -1175,6 +1567,7 @@
         tab_music: "音乐",
         tab_speech: "语音",
         advancedTools: "高级工具",
+        ...zhLibrary,
         ...zhPreview,
         ...zhAudio,
         list: "列表",
@@ -1627,6 +2020,7 @@
           const preselected = useRef(null);
           const promptRef = useRef(null);
           const referenceRef = useRef(null);
+          const [referencePick, setPick] = useState(null);
           const [workload, select] = useState(workloads[0]);
           let visible = true;
           try {
@@ -1954,10 +2348,16 @@
                 id: `${id}-panel-${name}`,
                 hidden: workload !== name,
                 "aria-labelledby": `${id}-tab-${name}`
-              }, name !== "image" ? h(
+              }, name === "library" ? h(Library, { key: sessionId, t, post, request, sessionId, imageUrl, visible: visible && workload === name, edit: (path) => {
+                select("image");
+                chooseReference(path);
+              }, reuse: (ref) => {
+                setPick(ref);
+                select("speech");
+              } }) : name !== "image" ? h(
                 React.Fragment,
                 null,
-                h(AudioPanel, { t, post, key: sessionId, sessionId, workload: name, visible: visible && workload === name }),
+                h(AudioPanel, { t, post, referencePick: name === "speech" && referencePick?.sessionId === sessionId ? referencePick : null, key: sessionId, sessionId, workload: name, visible: visible && workload === name }),
                 h("details", { className: "image-studio-details" }, h("summary", null, t("advancedTools")), h(Preview, { t }))
               ) : h(
                 React.Fragment,

@@ -105,10 +105,12 @@ export function createAudioPanel(
   return function AudioPanel({
     post,
     t,
+    referencePick,
     sessionId,
     workload,
     visible,
   }: {
+    referencePick?: import('./library.js').Reference
     sessionId?: string
     workload: Workload
     visible: boolean
@@ -218,7 +220,16 @@ export function createAudioPanel(
       'div',
       { className: 'image-studio-row' },
       error && h('p', { role: 'alert' }, error),
-      h(Composer, { sessionId, profiles, workload, t, visible, post, onStatus: setStatus }),
+      h(Composer, {
+        referencePick,
+        sessionId,
+        profiles,
+        workload,
+        t,
+        visible,
+        post,
+        onStatus: setStatus,
+      }),
       h(
         'details',
         { className: 'image-studio-details' },

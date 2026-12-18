@@ -1,3 +1,5 @@
+import {createLibrary,enLibrary,zhLibrary} from './library.js'
+import {readWav} from './composer.js'
 import {createAudioPanel,enAudio,zhAudio} from './audio.js'
 import {createPreview, enPreview, zhPreview} from './preview.js'
 import {isActive,isUncertain,profileToConfig,submissionBody} from './form.js'
@@ -6,6 +8,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    const Library=createLibrary(React,readWav)
     const AudioPanel = createAudioPanel(React)
     const Preview = createPreview(React)
     const { useCallback, useEffect, useId, useRef, useState } = React
@@ -14,11 +17,11 @@ window.__ModuleLoader__.load({
     const TAB_ID = 'dsh-multimedia-station'
     const TAB_KIND = 'image-studio'
     const API = '/api/image-studio'
-    const workloads = ['image', 'music', 'speech']
+    const workloads = ['image', 'music', 'speech', 'library']
     const POLL_MS = 5000
     const en = {
       workload: 'Task', tab_image: 'Image', tab_music: 'Music', tab_speech: 'Speech', advancedTools: 'Advanced tools',
-      ...enPreview, ...enAudio,
+      ...enLibrary, ...enPreview, ...enAudio,
       list: 'List', gallery: 'Gallery', upload: 'Upload', pick: 'Choose from results', clear: 'Clear', download: 'Download',
       badFile: 'Choose a valid PNG, JPEG, WebP or GIF up to 16 MiB.', local: 'Local image · uploaded on submission',
       modelCount: '{count} models', needPrompt: 'Enter a prompt', needReference: 'Add a reference image', autoTier: 'Auto',
@@ -120,7 +123,7 @@ window.__ModuleLoader__.load({
 
     const zh = {
       workload: '任务类型', tab_image: '图像', tab_music: '音乐', tab_speech: '语音', advancedTools: '高级工具',
-      ...zhPreview, ...zhAudio,
+      ...zhLibrary, ...zhPreview, ...zhAudio,
       list: '列表', gallery: '画廊', upload: '上传图片', pick: '从生成记录选择', clear: '清除', download: '下载',
       badFile: '请选择 16 MiB 以内的 PNG、JPEG、WebP 或 GIF 图片。', local: '本地图片 · 提交时上传',
       title: '多媒体工作台', modelCount: '{count} 个模型', needPrompt: '请填写提示词', needReference: '请填写参考图路径', autoTier: '自动',
@@ -523,6 +526,7 @@ window.__ModuleLoader__.load({
         const promptRef = useRef(null)
         const referenceRef = useRef(null)
 
+        const [referencePick,setPick]=useState(null)
         const [workload, select] = useState(workloads[0])
         let visible = true
         try {
@@ -843,8 +847,8 @@ window.__ModuleLoader__.load({
           ...workloads.map(name => h('section', {
             key: name, role: 'tabpanel', id: `${id}-panel-${name}`, hidden: workload !== name,
             'aria-labelledby': `${id}-tab-${name}`,
-          }, name !== 'image' ? h(React.Fragment, null,
-            h(AudioPanel, {t, post, key: sessionId, sessionId, workload: name, visible: visible && workload === name}),
+          }, name==='library'?h(Library,{key:sessionId,t,post,request,sessionId,imageUrl,visible:visible&&workload===name,edit:path=>{select('image');chooseReference(path)},reuse:ref=>{setPick(ref);select('speech')}}):name !== 'image' ? h(React.Fragment, null,
+            h(AudioPanel, {t, post, referencePick:name==='speech'&&referencePick?.sessionId===sessionId?referencePick:null, key: sessionId, sessionId, workload: name, visible: visible && workload === name}),
             h('details', {className: 'image-studio-details'}, h('summary', null, t('advancedTools')), h(Preview, {t})),
           ) : h(React.Fragment, null,
             state.status && state.status.routes && state.status.routes.registered === 0

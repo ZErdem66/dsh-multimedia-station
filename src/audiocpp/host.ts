@@ -4,6 +4,10 @@ import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'nod
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { evaluate, object, type Preset } from '../shared/parameters.js'
+import { voices } from './voices.js'
+
+export { audioTools } from './tools.js'
+
 import { jobs } from './generate.js'
 import { type Endpoint, environment, Runtime } from './runtime.js'
 import { parseSpec } from './spec.js'
@@ -136,6 +140,7 @@ export function createAudio(
     throw Error('No session resolver')
   },
 ) {
+  const library = voices(dir)
   const file = join(dir, 'profiles.json')
   let catalog: Discovery | undefined
   let selected = ''
@@ -266,6 +271,9 @@ export function createAudio(
   async function action(body: unknown) {
     check(object(body))
     const { action } = body
+    if (action === 'voices') return { items: await library.list() }
+    if (action === 'saveVoice' || action === 'renameVoice' || action === 'deleteVoice')
+      return library.edit(body)
     if (action === 'history') return { items: await queue.history(body), status: runtime.status() }
     if (action === 'stop') await runtime.stop()
     if (action === 'start') {
@@ -274,8 +282,15 @@ export function createAudio(
     }
     const s = await state()
     if (action === 'generate') {
-      const p = s.profiles.find((p) => p.id === body.profileId)
+      const profileId = body.profileId
+      const p = s.profiles.find((p) => p.id === profileId)
       check(p, 'Unknown profile')
+      if (body.voiceId !== undefined) {
+        check(body.kind === 'speech' && body.mode === 'reference' && !body.wav)
+        const { voice, data } = await library.get(body.voiceId)
+        body = { ...body, wav: data.toString('base64'), transcript: voice.transcript }
+      }
+      check(object(body))
       return queue.submit(body, p, parseSpec(await inspect(s.server, p.family)))
     }
     if (action === 'spec') {
@@ -364,8 +379,14 @@ export function createAudio(
         const text = await req.text()
         check(text.length <= 12 * 1024 * 1024, 'Reference WAV limit: 8 MiB')
         const body = JSON.parse(text)
+        if (body?.action === 'voiceDownload') {
+          const { data } = await library.get(body.id)
+          return new Response(new Uint8Array(data), {
+            headers: { 'content-type': 'audio/wav', 'cache-control': 'no-store' },
+          })
+        }
         if (body?.action === 'download') return await queue.download(body)
-        check(body?.action === 'generate' || text.length <= 65536)
+        check(body?.action === 'generate' || body?.action === 'saveVoice' || text.length <= 65536)
         return send(await command(body))
       } catch (e) {
         return send(

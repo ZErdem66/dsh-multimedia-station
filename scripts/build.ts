@@ -32,6 +32,8 @@ for (const file of [
   'locale/en.json',
   'locale/zh.json',
   'skill/image-studio/SKILL.md',
+  'skill/audio-studio/SKILL.md',
+  'AUDIO.md',
 ]) {
   const target = join(outdir, file)
   await mkdir(dirname(target), { recursive: true })
